@@ -4508,7 +4508,8 @@ function buildSqStatsHTML(cs, events, players){
   });
   // Eficácia individual = golos / (remates baliza + remates fora)
   Object.values(pStats).forEach(s=>{
-    s.eficacia=s.shot_on>0?Math.round(s.goals/s.shot_on*100):0;
+    const totalShots=s.shot_on+s.shot_off;
+    s.eficacia=totalShots>0?Math.round(s.goals/totalShots*100):0;
   });
 
   window._sqTopData={pStats,pidMap,suffix:{eficacia:'%'}}; // para expand/sort
