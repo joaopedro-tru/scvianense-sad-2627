@@ -4455,8 +4455,9 @@ function buildSqStatsHTML(cs, events, players){
   [...DB.competitions(cs),...DB.competitions('both')].forEach(c=>{ _compOffMap[c.label]=c.official; });
   const _isOfficialGame=g=>{
     const lbl=g.competition||'';
-    if(lbl in _compOffMap) return _compOffMap[lbl]===true;
-    // fallback para jogos antigos sem competição registada
+    // só excluir se explicitamente marcado como não-oficial
+    if(lbl in _compOffMap && _compOffMap[lbl]===false) return false;
+    // usar getGameType como critério principal (igual ao perfil individual)
     return getGameType(g)==='league'||getGameType(g)==='cup';
   };
   const pastGames=allGames.filter(g=>g.date<today&&_isOfficialGame(g));
