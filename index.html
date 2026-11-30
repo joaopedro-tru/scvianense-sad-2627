@@ -10703,7 +10703,7 @@ function liveEvLabel(e){
     if(e.ownGoal) return `🔄 <strong>Autogolo</strong>${e.opponentName?` — ${e.opponentName}`:'<span style="color:var(--muted);font-size:11px"> (adversário)</span>'}`;
     return `⚽ <strong>Golo</strong> — ${pn(e.playerId)}${e.assistId?` <span style="color:var(--muted);font-size:11px">(${pn(e.assistId)})</span>`:''}`;
   }
-  if(e.type==='goal_conceded') return '🥅 <strong>Golo Sofrido</strong>';
+  if(e.type==='goal_conceded') return e.ownGoal?'🥅 <strong>Autogolo (nosso)</strong>':'🥅 <strong>Golo Sofrido</strong>';
   if(e.type==='yellow') return `🟡 <strong>Amarelo</strong> — ${pn(e.playerId)}`;
   if(e.type==='yellow2') return `🟡🔴 <strong>2º Amarelo</strong> — ${pn(e.playerId)}`;
   if(e.type==='red') return `🔴 <strong>Vermelho Direto</strong> — ${pn(e.playerId)}`;
@@ -11313,7 +11313,9 @@ function renderLiveStatsTab(ev){
   const corners_against=evs.filter(e=>e.type==='corner_against').length;
   const offsides_for=evs.filter(e=>e.type==='offside_for').length;
   const offsides_against=evs.filter(e=>e.type==='offside_against').length;
-  const opp_total_shots=conceded+opp_shot_on+opp_shot_off;
+  const concededRegular=evs.filter(e=>e.type==='goal_conceded'&&!e.ownGoal).length;
+  const opp_shot_on_display=concededRegular+opp_shot_on;
+  const opp_total_shots=concededRegular+opp_shot_on+opp_shot_off;
   const tc=document.getElementById('live-tab-content');
   tc.innerHTML=`
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
@@ -11359,7 +11361,7 @@ function renderLiveStatsTab(ev){
           <div style="font-size:10px;color:var(--muted)">Remates</div>
         </div>
         <div style="text-align:center;padding:8px 4px;background:var(--bg);border-radius:8px">
-          <div style="font-size:20px;font-weight:800;color:#e74c3c">${opp_shot_on}</div>
+          <div style="font-size:20px;font-weight:800;color:#e74c3c">${opp_shot_on_display}</div>
           <div style="font-size:10px;color:var(--muted)">À baliza</div>
         </div>
         <div style="text-align:center;padding:8px 4px;background:var(--bg);border-radius:8px">
@@ -11490,8 +11492,26 @@ function openLivePicker(type){
   const livePhase=liveClock?.phase||'';
   const autoPeriod=livePhase==='et1'?'et1':livePhase==='et2'?'et2':livePhase==='pen'?'pen':null;
   const baseData={_minute:autoMin,...(autoPeriod?{_period:autoPeriod}:{})};
+  // Golo sofrido — perguntar se é autogolo
+  if(type==='goal_conceded'){
+    const mo=document.getElementById('mo-live');
+    document.getElementById('mo-live-close').onclick=()=>{ mo.classList.remove('open'); livePending=null; };
+    const bodyEl=document.getElementById('mo-live-body');
+    document.getElementById('mo-live-title').textContent='🥅 Golo Sofrido';
+    bodyEl.innerHTML=`<div style="padding:8px 4px">
+      <div style="font-size:13px;color:var(--muted);margin-bottom:16px;font-weight:600">Como foi o golo?</div>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <button id="gc-normal" class="btn btn-p" style="padding:16px;font-size:15px;justify-content:center;background:#c0392b;border-color:#c0392b">⚽ Golo do adversário</button>
+        <button id="gc-own" class="btn btn-o" style="padding:16px;font-size:15px;justify-content:center">🥅 Autogolo (nosso)</button>
+      </div>
+    </div>`;
+    document.getElementById('gc-normal').addEventListener('click',()=>{ livePending={type:'goal_conceded',step:'done',data:{...baseData}}; saveLiveEvent(); });
+    document.getElementById('gc-own').addEventListener('click',()=>{ livePending={type:'goal_conceded',step:'done',data:{...baseData,ownGoal:true}}; saveLiveEvent(); });
+    mo.classList.add('open');
+    return;
+  }
   // Eventos simples sem player — guarda diretamente com minuto
-  if(['goal_conceded','corner_for','corner_against','chance_for','chance_against','opp_shot_on','opp_shot_off','offside_for'].includes(type)){
+  if(['corner_for','corner_against','chance_for','chance_against','opp_shot_on','opp_shot_off','offside_for'].includes(type)){
     livePending={type,step:'done',data:baseData};
     saveLiveEvent();
     return;
@@ -13135,7 +13155,7 @@ function renderGameSumario(ev,sqPlayers,conv,mr){
       if(e.type==='goal'){
         if(e.ownGoal) desc=`🔄 <strong>Autogolo</strong>${e.opponentName?` <span style="color:var(--muted);font-size:11px">(${e.opponentName})</span>`:''}`;
         else desc=`⚽ <strong>${pn(e.playerId)}</strong>${e.assistId?` <span style="color:var(--muted);font-size:11px">(${pn(e.assistId)})</span>`:''}`;
-      } else if(e.type==='goal_conceded') desc='🥅 <span style="color:var(--muted)">Golo sofrido</span>';
+      } else if(e.type==='goal_conceded') desc=e.ownGoal?'🥅 <span style="color:var(--muted)">Autogolo (nosso)</span>':'🥅 <span style="color:var(--muted)">Golo sofrido</span>';
       else if(e.type==='yellow') desc=`🟡 ${pn(e.playerId)}`;
       else if(e.type==='yellow2') desc=`🟡🔴 ${pn(e.playerId)} <span style="color:var(--muted);font-size:11px">(2º amarelo)</span>`;
       else if(e.type==='red') desc=`🔴 ${pn(e.playerId)} <span style="color:var(--muted);font-size:11px">(direto)</span>`;
@@ -14657,7 +14677,9 @@ function renderGamePos(ev,sqPlayers,conv,mr){
           const pgChA=posEvs.filter(e=>e.type==='chance_against').length;
           const pgOppSOn=posEvs.filter(e=>e.type==='opp_shot_on').length;
           const pgOppSOff=posEvs.filter(e=>e.type==='opp_shot_off').length;
-          const pgOppTotal=goalsConceded+pgOppSOn+pgOppSOff;
+          const pgConcededRegular=posEvs.filter(e=>e.type==='goal_conceded'&&!e.ownGoal).length;
+          const pgOppSOnDisplay=pgConcededRegular+pgOppSOn;
+          const pgOppTotal=pgConcededRegular+pgOppSOn+pgOppSOff;
           const statRow=(label,us,them)=>`<div style="display:grid;grid-template-columns:40px 1fr 40px;align-items:center;gap:4px;margin:5px 0">
             <span style="text-align:center;font-size:15px;font-weight:800;color:var(--primary)">${us}</span>
             <span style="text-align:center;font-size:11px;color:var(--muted)">${label}</span>
@@ -14670,7 +14692,7 @@ function renderGamePos(ev,sqPlayers,conv,mr){
               <span style="text-align:center;font-size:10px;font-weight:700;color:#c0392b;text-transform:uppercase">ADV</span>
             </div>
             ${statRow('Remates',pgTotal,pgOppTotal)}
-            ${statRow('À Baliza',pgShots_on,pgOppSOn)}
+            ${statRow('À Baliza',pgShots_on,pgOppSOnDisplay)}
             ${statRow('Cantos',pgCorF,pgCorA)}
             ${statRow('Foras de Jogo',pgOffA,pgOffF)}
             ${statRow('Oportunidades',pgChF,pgChA)}
