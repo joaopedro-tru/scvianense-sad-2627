@@ -7833,7 +7833,7 @@ async function _renderCalPDF(selSquads){
       } else if(ev.type==='gym'){
         title='GIN '+(multiSq?SQUADS[ev.squad]||'':'');
       } else if(ev.type==='event'){
-        title='📅 '+(ev.eventTitle||'Evento');
+        title=(ev.eventTitle||'Evento');
       } else {
         title='TRE '+(multiSq?SQUADS[ev.squad]||'':'');
       }
