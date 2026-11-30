@@ -7776,7 +7776,7 @@ async function _renderCalPDF(selSquads){
   const cellH=CAL_H/numWeeks;
   const today=new Date().toISOString().split('T')[0];
   // event chip colour palette [bg R,G,B, text R,G,B]
-  const EV_COL={game:[204,229,255,0,64,133],gym:[237,233,254,76,29,149],training:[209,250,229,6,78,59]};
+  const EV_COL={game:[204,229,255,0,64,133],gym:[237,233,254,76,29,149],training:[209,250,229,6,78,59],event:[255,235,205,153,76,0]};
 
   for(let i=0;i<numWeeks*7;i++){
     const wk=Math.floor(i/7), wd=i%7;
@@ -7832,6 +7832,8 @@ async function _renderCalPDF(selSquads){
         title=(ev.homeAway==='away'?'F':'C')+(_sq?' ['+_sq+']':'')+' '+(ev.opponent||'Jogo');
       } else if(ev.type==='gym'){
         title='GIN '+(multiSq?SQUADS[ev.squad]||'':'');
+      } else if(ev.type==='event'){
+        title='📅 '+(ev.eventTitle||'Evento');
       } else {
         title='TRE '+(multiSq?SQUADS[ev.squad]||'':'');
       }
