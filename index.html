@@ -460,8 +460,8 @@ body.pm #v-pse-form,body.pm #v-wellness-form{padding:30px}
   #sb.mob-open{transform:translateX(0);box-shadow:6px 0 24px rgba(0,0,0,.3)}
 
   /* Main fills screen, add top padding for hamburger */
-  #main{margin-left:0;overflow-x:hidden}
-  .view{padding:58px 14px 20px;max-width:100vw}
+  #main{margin-left:0}
+  .view{padding:58px 14px 20px}
 
   /* Top bar wraps */
   .tb{flex-wrap:wrap;gap:10px;margin-bottom:18px}
@@ -509,6 +509,7 @@ body.pm #v-pse-form,body.pm #v-wellness-form{padding:30px}
 
   /* Game detail grid */
   .gm-detail-grid{grid-template-columns:1fr!important}
+  .gm-registo-grid{grid-template-columns:1fr!important}
 
   /* Tab buttons */
   .tab-btn{padding:8px 12px;font-size:12px}
@@ -14627,7 +14628,7 @@ function renderGamePos(ev,sqPlayers,conv,mr){
     </div>`;
   }).join('');
   document.getElementById('gm-tab-content').innerHTML=`
-  <div style="display:grid;grid-template-columns:290px 1fr;gap:18px;align-items:start">
+  <div class="gm-registo-grid" style="display:grid;grid-template-columns:290px 1fr;gap:18px;align-items:start">
     <div>
       <div class="card" style="text-align:center;margin-bottom:18px">
         <div style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:8px">Resultado</div>
