@@ -35,7 +35,8 @@
   --text:#1a1a1a;--muted:#666;--border:#d8dde8;--card:#fff;
   --red:#c0392b;--blue:#2980b9;--ok:#27ae60;
 }
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;display:flex}
+html{overflow-x:hidden}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;display:flex;overflow-x:hidden;max-width:100vw}
 
 /* SIDEBAR */
 #sb{width:var(--sw);background:var(--green-d);color:#fff;display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;z-index:100}
@@ -15236,45 +15237,44 @@ function closePdfPreview(){
   const c=document.getElementById('pdf-conv-content');
   if(c){ c.innerHTML=''; delete c._pdfTitle; }
 }
-document.getElementById('btn-download-conv-pdf').addEventListener('click',function(){
+document.getElementById('btn-download-conv-pdf').addEventListener('click',async function(){
   const content=document.getElementById('pdf-conv-content');
   if(!content||!content.querySelector('.cvpdf')){ toast('⚠️ Sem conteúdo para imprimir.'); return; }
-  const title=(content._pdfTitle||'Convocatória SC Vianense').replace(/</g,'&lt;');
-
-  // Abre janela isolada — sem conflitos de CSS com a app
-  const win=window.open('','_blank','width=850,height=1100');
-  if(!win){ toast('⚠️ Permite janelas popup para imprimir.'); return; }
-
-  win.document.write(`<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>${title}</title>
-<style>
-@page{size:A4 portrait;margin:0}
-html,body{margin:0;padding:0;background:#fff}
-#pw{width:210mm;padding:7mm;box-sizing:border-box}
-</style>
-</head>
-<body>
-<div id="pw">${content.innerHTML}</div>
-<script>
-window.addEventListener('load',function(){
-  var inner=document.querySelector('.cvpdf');
-  if(inner){
-    // Altura disponível: A4 menos margens (7mm cada) = 283mm ≈ 1069px a 96dpi
-    var avail=1069;
-    var h=inner.scrollHeight;
-    if(h>avail){
-      inner.style.zoom=(avail/h).toFixed(4);
-    }
+  const btn=this;
+  btn.disabled=true; btn.textContent='⏳ A gerar...';
+  try{
+    if(!window.html2canvas) await new Promise((res,rej)=>{
+      const s=document.createElement('script');
+      s.src='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+      s.onload=res; s.onerror=()=>rej(new Error('html2canvas load failed')); document.head.appendChild(s);
+    });
+    if(!window.jspdf) await new Promise((res,rej)=>{
+      const s=document.createElement('script');
+      s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+      s.onload=res; s.onerror=()=>rej(new Error('jsPDF load failed')); document.head.appendChild(s);
+    });
+    const canvas=await html2canvas(content,{scale:2,useCORS:true,backgroundColor:'#ffffff',logging:false});
+    const {jsPDF}=window.jspdf;
+    const pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+    const pw=196,ph=277;
+    const aspect=canvas.width/canvas.height;
+    let iw=pw,ih=pw/aspect;
+    if(ih>ph){ih=ph;iw=ph*aspect;}
+    pdf.addImage(canvas.toDataURL('image/jpeg',0.93),'JPEG',7,7,iw,ih);
+    const rawTitle=(content._pdfTitle||'Convocatória SC Vianense');
+    const fname=rawTitle.replace(/[^\wÀ-ɏ\s-]/g,'').trim().replace(/\s+/g,'-')+'.pdf';
+    const blob=pdf.output('blob');
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url; a.download=fname;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+    toast('✅ PDF descarregado!');
+  }catch(e){
+    console.error('PDF error:',e); toast('❌ Erro ao gerar PDF: '+e.message);
+  }finally{
+    btn.disabled=false; btn.textContent='🖨️ Imprimir / PDF';
   }
-  setTimeout(function(){window.print();},250);
-});
-<\/script>
-</body>
-</html>`);
-  win.document.close();
 });
 
 document.getElementById('btn-edit-game').addEventListener('click',()=>openEventModal(DB.getEvent(gameEventId)));
