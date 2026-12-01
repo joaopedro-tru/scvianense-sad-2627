@@ -15253,7 +15253,12 @@ document.getElementById('btn-download-conv-pdf').addEventListener('click',async 
       s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
       s.onload=res; s.onerror=()=>rej(new Error('jsPDF load failed')); document.head.appendChild(s);
     });
-    const canvas=await html2canvas(content,{scale:2,useCORS:true,backgroundColor:'#ffffff',logging:false});
+    // Force A4-width render so content fills the page
+    const prevCssText=content.style.cssText;
+    content.style.cssText=prevCssText+';width:740px!important;max-width:none!important;border-radius:0!important;box-shadow:none!important;overflow:visible!important';
+    await new Promise(r=>setTimeout(r,120));
+    const canvas=await html2canvas(content,{scale:2,useCORS:true,backgroundColor:'#ffffff',logging:false,windowWidth:800,width:740});
+    content.style.cssText=prevCssText;
     const {jsPDF}=window.jspdf;
     const pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
     const pw=196,ph=277;
