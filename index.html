@@ -710,6 +710,7 @@ body.pm #v-pse-form,body.pm #v-wellness-form{padding:30px}
     <div class="nl" id="nl-wellness-link"><span class="ic">💤</span> Link Bem-Estar</div>
     <div class="nl" id="nl-bilhetes" style="display:none"><span class="ic">🎟️</span> Bilhetes Equipa A</div>
     <div class="nl" id="nl-bilhetes-eqb" style="display:none"><span class="ic">🎟️</span> Bilhetes Equipa B</div>
+    <div class="nl" id="nl-camisolas" style="display:none"><span class="ic">🎽</span> Encomendas Camisolas</div>
     <div class="nl" id="nl-stafflink"><span class="ic">🔗</span> Link do Staff</div>
     <hr class="nd">
     <div class="nsl" id="nsl-staff">Equipa Técnica</div>
@@ -1507,6 +1508,24 @@ body.pm #v-pse-form,body.pm #v-wellness-form{padding:30px}
       <div><h1>🎟️ Bilhetes Equipa B</h1><div class="sub">Gestão de pedidos de convites</div></div>
     </div>
     <div id="v-bilhetes-eqb-content" style="padding-bottom:60px"></div>
+  </div>
+
+  <!-- CAMISOLAS FORM (public) -->
+  <div class="view" id="v-camisolas-form">
+    <div class="pfh" style="background:linear-gradient(135deg,#0d1b2a,#1a3d6e)">
+      <img src="https://radiogeice.com/wp-content/uploads/2022/08/SC_VIANENSE.png" alt="SC Vianense" style="width:56px;height:56px;object-fit:contain;margin-bottom:10px;mix-blend-mode:screen" onerror="this.style.display='none'">
+      <div class="pfhl">SC Vianense SAD</div>
+      <p style="opacity:.85">Encomenda de Camisola — Lacatoni</p>
+    </div>
+    <div class="card" id="camisolas-form-content"></div>
+  </div>
+
+  <!-- CAMISOLAS ADMIN VIEW -->
+  <div class="view" id="v-camisolas">
+    <div class="tb">
+      <div><h1>🎽 Encomendas de Camisolas</h1><div class="sub">Gestão de encomendas Lacatoni</div></div>
+    </div>
+    <div id="v-camisolas-content" style="padding-bottom:60px"></div>
   </div>
 
   <!-- MONITORING VIEW (staff) -->
@@ -2686,6 +2705,30 @@ const DB = {
     if(!firestoreDb) return;
     await firestoreDb.collection('bilhetes_eqb_requests').doc(id).update(changes).catch(e=>{ console.error('updateBilheteEqb:',e); throw e; });
   },
+  // ── Camisolas ────────────────────────────────────────────────────────────────
+  async addCamisola(entry){
+    entry.id=uid(); entry.createdAt=new Date().toISOString();
+    if(firestoreDb){
+      await firestoreDb.collection('camisolas_requests').doc(entry.id).set(entry).catch(e=>{ console.error('FS addCamisola:',e); throw e; });
+    } else { throw new Error('Firestore não disponível'); }
+    return entry;
+  },
+  async getCamisolas(){
+    if(!firestoreDb) return [];
+    try{
+      const snap=await firestoreDb.collection('camisolas_requests').get();
+      const arr=[]; snap.forEach(d=>arr.push(d.data()));
+      return arr.sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));
+    }catch(e){ console.error('getCamisolas:',e); return []; }
+  },
+  async deleteCamisola(id){
+    if(!firestoreDb) return;
+    await firestoreDb.collection('camisolas_requests').doc(id).delete().catch(e=>{ console.error('deleteCamisola:',e); throw e; });
+  },
+  async updateCamisola(id, changes){
+    if(!firestoreDb) return;
+    await firestoreDb.collection('camisolas_requests').doc(id).update(changes).catch(e=>{ console.error('updateCamisola:',e); throw e; });
+  },
   // ── PSE & Wellness ──────────────────────────────────────────────────────────
   async addPSE(entry){
     entry.id=uid(); entry.createdAt=new Date().toISOString();
@@ -3581,6 +3624,8 @@ function nav(v,opts={}){
   else if(v==='bilhetes'){ show('v-bilhetes'); setActive('[data-view="bilhetes"]'); renderBilhetesAdmin(); }
   else if(v==='bilhetes-eqb'){ show('v-bilhetes-eqb'); setActive('[data-view="bilhetes-eqb"]'); renderBilhetesEqbAdmin(); }
   else if(v==='bilhetes-eqb-form'){ show('v-bilhetes-eqb-form') }
+  else if(v==='camisolas'){ show('v-camisolas'); setActive('[data-view="camisolas"]'); renderCamisolasAdmin(); }
+  else if(v==='camisolas-form'){ show('v-camisolas-form') }
   else if(v==='monitoring'){
     show('v-monitoring'); setActive('[data-view="monitoring"]');
     // Init squad selector
@@ -15423,6 +15468,7 @@ document.getElementById('nl-publink').addEventListener('click',()=>{
 document.getElementById('nl-monitoring').addEventListener('click',()=>nav('monitoring'));
 document.getElementById('nl-bilhetes').addEventListener('click',()=>nav('bilhetes'));
 document.getElementById('nl-bilhetes-eqb').addEventListener('click',()=>nav('bilhetes-eqb'));
+document.getElementById('nl-camisolas').addEventListener('click',()=>nav('camisolas'));
 // Close modals on overlay click
 document.querySelectorAll('.mo').forEach(m=>m.addEventListener('click',e=>{ if(e.target===m)m.classList.remove('open') }));
 
@@ -19582,6 +19628,280 @@ function printBilhetesEqb(){
   _pdfDownload(bilhEqbHtml, 'Convites_Sub23_SC_Vianense.pdf', 'portrait');
 }
 
+// ── CAMISOLAS ─────────────────────────────────────────────────────────────────
+const CAM_SIZES=['XS','S','M','L','XL','XXL','XXXL'];
+const CAM_TIPOS={oficial:{label:'Oficial (Azul)',color:'#1a3d6e',textColor:'#fff'},alternativa:{label:'Alternativa (Preta)',color:'#111',textColor:'#fff'}};
+
+function renderCamisolasForm(){
+  const el=document.getElementById('camisolas-form-content');
+  if(!el) return;
+  el.innerHTML=`
+    <div id="cam-success" style="display:none;background:#d4edda;color:#155724;padding:16px;border-radius:8px;margin-bottom:18px;font-weight:600;text-align:center;font-size:15px">✅ Encomenda registada! Obrigado.</div>
+    <div id="cam-error" style="display:none;background:#fde8e8;color:#b02020;padding:12px;border-radius:8px;margin-bottom:14px;font-size:13px"></div>
+    <div style="background:#f0f4ff;border:1px solid #c7d4f0;border-radius:10px;padding:14px 16px;margin-bottom:20px">
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:4px">SC Vianense SAD × Lacatoni</div>
+      <div style="font-size:18px;font-weight:700;color:var(--fg)">Encomenda de Camisola</div>
+      <div style="font-size:13px;color:var(--muted);margin-top:4px">30€ por camisola · com ou sem nome/número</div>
+    </div>
+    <form id="cam-form">
+      <div class="fg" style="margin-bottom:16px">
+        <label style="font-weight:700;font-size:13px">O teu nome *</label>
+        <input type="text" id="cam-name" required placeholder="Nome completo">
+      </div>
+      <div class="fg" style="margin-bottom:16px">
+        <label style="font-weight:700;font-size:13px">Tipo de Camisola *</label>
+        <div style="display:flex;gap:10px;margin-top:6px">
+          <label style="flex:1;cursor:pointer">
+            <input type="radio" name="cam-tipo" value="oficial" id="cam-tipo-oficial" required style="display:none">
+            <div id="cam-tipo-oficial-box" onclick="camSelectTipo('oficial')" style="border:2px solid var(--border);border-radius:10px;padding:12px;text-align:center;cursor:pointer;transition:all .15s">
+              <div style="width:40px;height:40px;background:#1a3d6e;border-radius:50%;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;font-size:20px">🎽</div>
+              <div style="font-size:13px;font-weight:700;color:#1a3d6e">Oficial</div>
+              <div style="font-size:11px;color:var(--muted)">Azul</div>
+            </div>
+          </label>
+          <label style="flex:1;cursor:pointer">
+            <input type="radio" name="cam-tipo" value="alternativa" id="cam-tipo-alternativa" style="display:none">
+            <div id="cam-tipo-alternativa-box" onclick="camSelectTipo('alternativa')" style="border:2px solid var(--border);border-radius:10px;padding:12px;text-align:center;cursor:pointer;transition:all .15s">
+              <div style="width:40px;height:40px;background:#111;border-radius:50%;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;font-size:20px">🎽</div>
+              <div style="font-size:13px;font-weight:700;color:#111">Alternativa</div>
+              <div style="font-size:11px;color:var(--muted)">Preta</div>
+            </div>
+          </label>
+        </div>
+      </div>
+      <div class="fg" style="margin-bottom:16px">
+        <label style="font-weight:700;font-size:13px">Tamanho *</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px" id="cam-size-group">
+          ${CAM_SIZES.map(s=>`<button type="button" onclick="camSelectSize('${s}')" id="cam-sz-${s}" style="padding:8px 14px;border:2px solid var(--border);border-radius:8px;font-size:13px;font-weight:600;background:var(--bg);color:var(--text);cursor:pointer;transition:all .15s">${s}</button>`).join('')}
+        </div>
+        <input type="hidden" id="cam-tamanho" required>
+      </div>
+      <div class="fg" style="margin-bottom:16px">
+        <label style="font-weight:700;font-size:13px">Nome na camisola <span style="font-weight:400;color:var(--muted)">(opcional)</span></label>
+        <input type="text" id="cam-jersey-name" placeholder="ex: SILVA" style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase();_camUpdateResumo()">
+        <div style="font-size:11px;color:var(--muted);margin-top:4px">Deixa em branco se não queres nome impresso</div>
+      </div>
+      <div class="fg" style="margin-bottom:20px">
+        <label style="font-weight:700;font-size:13px">Número <span style="font-weight:400;color:var(--muted)">(opcional)</span></label>
+        <input type="number" id="cam-numero" placeholder="ex: 10" min="1" max="99" oninput="_camUpdateResumo()">
+        <div style="font-size:11px;color:var(--muted);margin-top:4px">Deixa em branco se não queres número impresso</div>
+      </div>
+      <div style="background:#f9f9f9;border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:20px;font-size:13px">
+        <div style="font-weight:700;margin-bottom:4px">Resumo do pedido</div>
+        <div style="color:var(--muted)" id="cam-resumo">Preenche os campos acima para ver o resumo.</div>
+        <div style="font-size:16px;font-weight:800;color:#1a3d6e;margin-top:8px">Total: 30€</div>
+      </div>
+      <button type="button" class="btn btn-p" style="width:100%;padding:14px;font-size:15px" onclick="submitCamisola()">Confirmar Encomenda →</button>
+    </form>`;
+}
+
+function camSelectTipo(tipo){
+  document.getElementById('cam-tipo-'+tipo).checked=true;
+  ['oficial','alternativa'].forEach(t=>{
+    const box=document.getElementById('cam-tipo-'+t+'-box');
+    if(box) box.style.border=t===tipo?'2px solid #1a3d6e':'2px solid var(--border)';
+    if(box) box.style.background=t===tipo?'#f0f4ff':'';
+  });
+  _camUpdateResumo();
+}
+function camSelectSize(sz){
+  document.getElementById('cam-tamanho').value=sz;
+  CAM_SIZES.forEach(s=>{
+    const btn=document.getElementById('cam-sz-'+s);
+    if(btn){ btn.style.background=s===sz?'#1a3d6e':'var(--bg)'; btn.style.color=s===sz?'#fff':'var(--text)'; btn.style.borderColor=s===sz?'#1a3d6e':'var(--border)'; }
+  });
+  _camUpdateResumo();
+}
+function _camUpdateResumo(){
+  const tipo=document.querySelector('input[name="cam-tipo"]:checked')?.value;
+  const tam=document.getElementById('cam-tamanho')?.value;
+  const jname=(document.getElementById('cam-jersey-name')?.value||'').trim();
+  const num=(document.getElementById('cam-numero')?.value||'').trim();
+  const el=document.getElementById('cam-resumo');
+  if(!el) return;
+  if(!tipo&&!tam){ el.textContent='Preenche os campos acima para ver o resumo.'; return; }
+  const parts=[];
+  if(tipo) parts.push(CAM_TIPOS[tipo]?.label||tipo);
+  if(tam) parts.push('Tamanho '+tam);
+  if(jname) parts.push('Nome: '+jname);
+  if(num) parts.push('Nº '+num);
+  el.textContent=parts.join(' · ')||'—';
+}
+
+async function submitCamisola(){
+  const name=(document.getElementById('cam-name')?.value||'').trim();
+  const tipo=document.querySelector('input[name="cam-tipo"]:checked')?.value||'';
+  const tamanho=document.getElementById('cam-tamanho')?.value||'';
+  const jerseyName=(document.getElementById('cam-jersey-name')?.value||'').trim().toUpperCase();
+  const numero=(document.getElementById('cam-numero')?.value||'').trim();
+  const errEl=document.getElementById('cam-error');
+  if(errEl) errEl.style.display='none';
+  if(!name){ toast('❌ Indica o teu nome'); return; }
+  if(!tipo){ toast('❌ Escolhe o tipo de camisola'); return; }
+  if(!tamanho){ toast('❌ Escolhe o tamanho'); return; }
+  try{
+    await DB.addCamisola({name,tipo,tamanho,jerseyName,numero,valor:30});
+    document.getElementById('cam-success').style.display='block';
+    document.getElementById('cam-form').style.display='none';
+  }catch(e){
+    console.error('submitCamisola:',e);
+    if(errEl){ errEl.textContent='❌ Erro ao guardar: '+(e?.message||'verifica a consola'); errEl.style.display='block'; }
+  }
+}
+
+async function renderCamisolasAdmin(){
+  const el=document.getElementById('v-camisolas-content');
+  if(!el) return;
+  el.innerHTML=`<div style="padding:20px;text-align:center"><div class="spinner" style="margin:0 auto 16px"></div><p style="color:var(--muted);font-size:13px">A carregar...</p></div>`;
+  let requests=[];
+  try{ requests=await DB.getCamisolas(); }catch(e){ console.error(e); }
+  const baseUrl=window.location.origin+window.location.pathname;
+  const link=`${baseUrl}?mode=camisolas`;
+  const totalVal=requests.length*30;
+  const oficial=requests.filter(r=>r.tipo==='oficial');
+  const alternativa=requests.filter(r=>r.tipo==='alternativa');
+  function buildRows(rows){
+    if(!rows.length) return `<p style="color:var(--muted);font-size:13px;padding:6px 0">Sem encomendas.</p>`;
+    return `<table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr style="border-bottom:2px solid var(--border)">
+        <th style="text-align:left;padding:6px 8px;color:var(--muted);font-weight:600">Nome</th>
+        <th style="text-align:center;padding:6px 8px;color:var(--muted);font-weight:600">Tam.</th>
+        <th style="text-align:left;padding:6px 8px;color:var(--muted);font-weight:600">Nome camisola</th>
+        <th style="text-align:center;padding:6px 8px;color:var(--muted);font-weight:600">Nº</th>
+        <th style="text-align:left;padding:6px 8px;color:var(--muted);font-weight:600">Data</th>
+        <th style="width:60px"></th>
+      </tr></thead>
+      <tbody>${rows.map((r,i)=>{
+        const dt=r.createdAt?new Date(r.createdAt).toLocaleDateString('pt-PT'):'';
+        return `<tr style="border-bottom:1px solid var(--border)${i%2?';background:rgba(0,0,0,.02)':''}">
+          <td style="padding:7px 8px;font-weight:500">${r.name}</td>
+          <td style="padding:7px 8px;text-align:center;font-weight:700">${r.tamanho}</td>
+          <td style="padding:7px 8px;color:var(--muted)">${r.jerseyName||'—'}</td>
+          <td style="padding:7px 8px;text-align:center;color:var(--muted)">${r.numero||'—'}</td>
+          <td style="padding:7px 8px;font-size:11px;color:var(--muted)">${dt}</td>
+          <td style="padding:5px 8px;text-align:right">
+            <button onclick="deleteCamisolaReq('${r.id}')" style="padding:3px 7px;font-size:11px;border:1px solid #fca5a5;border-radius:5px;background:none;color:#dc2626;cursor:pointer">🗑️</button>
+          </td>
+        </tr>`;
+      }).join('')}
+      </tbody></table>`;
+  }
+  el.innerHTML=`<div style="padding:0 16px 80px">
+    <div class="card" style="margin-bottom:14px">
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:8px;font-weight:600">🔗 Link para partilhar</div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input readonly value="${link}" style="flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font-size:11px;min-width:0">
+        <button onclick="navigator.clipboard.writeText('${link}').then(()=>toast('✅ Link copiado!'))" style="padding:8px 14px;border-radius:8px;border:none;background:var(--accent);color:#fff;font-size:13px;cursor:pointer;white-space:nowrap">Copiar</button>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px">
+        <div>
+          <div style="font-size:14px;font-weight:700">Encomendas recebidas</div>
+          <div style="font-size:12px;color:var(--muted)">${requests.length} encomenda${requests.length!==1?'s':''} · Total: ${totalVal}€</div>
+        </div>
+        <button onclick="exportCamisolasPDF()" style="padding:7px 13px;border-radius:8px;border:1px solid var(--border);background:var(--card);font-size:13px;cursor:pointer">📄 Exportar PDF</button>
+      </div>
+      ${requests.length===0?`<p style="color:var(--muted);font-size:13px;text-align:center;padding:20px 0">Ainda não há encomendas.</p>`:`
+      <div style="margin-bottom:16px">
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#1a3d6e;margin-bottom:8px">Oficial (Azul) — ${oficial.length}</div>
+        ${buildRows(oficial)}
+      </div>
+      <div>
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#333;margin-bottom:8px">Alternativa (Preta) — ${alternativa.length}</div>
+        ${buildRows(alternativa)}
+      </div>`}
+    </div>
+  </div>`;
+}
+
+async function deleteCamisolaReq(id){
+  if(!confirm('Eliminar esta encomenda?')) return;
+  try{ await DB.deleteCamisola(id); toast('✅ Encomenda eliminada.'); renderCamisolasAdmin(); }
+  catch(e){ toast('❌ Erro: '+e.message); }
+}
+
+async function exportCamisolasPDF(){
+  let requests=[];
+  try{ requests=await DB.getCamisolas(); }catch(e){}
+  if(!requests.length){ toast('⚠️ Sem encomendas para exportar.'); return; }
+  const oficial=requests.filter(r=>r.tipo==='oficial');
+  const alternativa=requests.filter(r=>r.tipo==='alternativa');
+  const totalVal=requests.length*30;
+  // Resumo por tipo+tamanho
+  function sizeBreakdown(rows){
+    const map={};
+    rows.forEach(r=>{ map[r.tamanho]=(map[r.tamanho]||0)+1; });
+    return CAM_SIZES.filter(s=>map[s]).map(s=>`${s}: ${map[s]}`).join(' · ');
+  }
+  function buildTable(rows, bgHeader){
+    if(!rows.length) return '<p style="font-size:12px;color:#999;margin:4px 0 12px">Sem encomendas.</p>';
+    return `<table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:4px">
+      <thead><tr style="background:${bgHeader};color:#fff">
+        <th style="padding:7px 10px;text-align:left;font-weight:700">Nome</th>
+        <th style="padding:7px 10px;text-align:center;width:60px">Tam.</th>
+        <th style="padding:7px 10px;text-align:left">Nome na Camisola</th>
+        <th style="padding:7px 10px;text-align:center;width:50px">Nº</th>
+        <th style="padding:7px 10px;text-align:center;width:60px">Valor</th>
+      </tr></thead>
+      <tbody>${rows.map((r,i)=>`<tr style="${i%2?'background:#f5f5f5':''}">
+        <td style="padding:6px 10px;border-bottom:1px solid #eee;font-weight:600">${r.name}</td>
+        <td style="padding:6px 10px;border-bottom:1px solid #eee;text-align:center;font-weight:700">${r.tamanho}</td>
+        <td style="padding:6px 10px;border-bottom:1px solid #eee;color:#444">${r.jerseyName||'—'}</td>
+        <td style="padding:6px 10px;border-bottom:1px solid #eee;text-align:center;color:#444">${r.numero||'—'}</td>
+        <td style="padding:6px 10px;border-bottom:1px solid #eee;text-align:center;font-weight:700">30€</td>
+      </tr>`).join('')}
+      </tbody></table>`;
+  }
+  const dateStr=new Date().toLocaleDateString('pt-PT');
+  const htmlContent=`<style>
+    *{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif}
+    body{color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  </style>
+  <div style="padding:20px 18px">
+    <div style="display:flex;align-items:center;gap:14px;padding-bottom:12px;margin-bottom:16px;border-bottom:3px solid #1a3d6e">
+      <img src="https://radiogeice.com/wp-content/uploads/2022/08/SC_VIANENSE.png" style="width:48px;height:48px;object-fit:contain;flex-shrink:0" onerror="this.style.display='none'">
+      <div>
+        <div style="font-size:17px;font-weight:800;color:#1a3d6e">SC Vianense SAD</div>
+        <div style="font-size:11px;font-weight:700;color:#fff;background:#1a3d6e;display:inline-block;padding:2px 9px;border-radius:10px;margin-top:3px">ENCOMENDA DE CAMISOLAS</div>
+        <div style="font-size:9px;color:#999;text-transform:uppercase;letter-spacing:.8px;margin-top:3px">Lacatoni · Gerado em ${dateStr}</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:12px;margin-bottom:18px;flex-wrap:wrap">
+      <div style="flex:1;min-width:140px;background:#f0f4ff;border-radius:8px;padding:12px 14px;border-left:4px solid #1a3d6e">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:#666;font-weight:700;margin-bottom:4px">Total encomendas</div>
+        <div style="font-size:22px;font-weight:800;color:#1a3d6e">${requests.length}</div>
+      </div>
+      <div style="flex:1;min-width:140px;background:#f0f4ff;border-radius:8px;padding:12px 14px;border-left:4px solid #1a3d6e">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:#666;font-weight:700;margin-bottom:4px">Valor total</div>
+        <div style="font-size:22px;font-weight:800;color:#1a3d6e">${totalVal}€</div>
+      </div>
+      <div style="flex:1;min-width:140px;background:#f0f4ff;border-radius:8px;padding:12px 14px;border-left:4px solid #1a3d6e">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:#666;font-weight:700;margin-bottom:4px">Oficial / Alternativa</div>
+        <div style="font-size:18px;font-weight:800;color:#1a3d6e">${oficial.length} / ${alternativa.length}</div>
+      </div>
+    </div>
+    <div style="margin-bottom:16px">
+      <div style="font-size:13px;font-weight:800;color:#1a3d6e;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;padding-bottom:4px;border-bottom:2px solid #1a3d6e">
+        🔵 Camisola Oficial (Azul) — ${oficial.length} encomenda${oficial.length!==1?'s':''}
+        ${oficial.length?`<span style="font-size:11px;font-weight:400;color:#555;margin-left:8px">${sizeBreakdown(oficial)}</span>`:''}
+      </div>
+      ${buildTable(oficial,'#1a3d6e')}
+    </div>
+    <div>
+      <div style="font-size:13px;font-weight:800;color:#111;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;padding-bottom:4px;border-bottom:2px solid #333">
+        ⚫ Camisola Alternativa (Preta) — ${alternativa.length} encomenda${alternativa.length!==1?'s':''}
+        ${alternativa.length?`<span style="font-size:11px;font-weight:400;color:#555;margin-left:8px">${sizeBreakdown(alternativa)}</span>`:''}
+      </div>
+      ${buildTable(alternativa,'#333')}
+    </div>
+    <div style="margin-top:16px;padding-top:10px;border-top:1px solid #eee;text-align:center;font-size:9px;color:#bbb">
+      SC Vianense SAD · Encomendas Lacatoni · ${dateStr} · ${requests.length} encomenda${requests.length!==1?'s':''} · ${totalVal}€
+    </div>
+  </div>`;
+  _pdfDownload(htmlContent, `Encomendas_Camisolas_SCV_${dateStr.replace(/\//g,'-')}.pdf`, 'portrait');
+}
+
 // ── PSE/WELLNESS SPARKLINE ────────────────────────────────────────────────────
 function _makeSparkline(vals, colorFn, maxVal=10){
   const n=vals.length; if(!n) return '';
@@ -20593,6 +20913,8 @@ function applyRoleUI(){
     monSection.forEach(el=>el&&(el.style.display=''));
     if(nlBilhetes) nlBilhetes.style.display='';
     if(nlBilhetesEqb) nlBilhetesEqb.style.display='';
+    const nlCamisolas=document.getElementById('nl-camisolas');
+    if(nlCamisolas) nlCamisolas.style.display='';
     const nlClinical=document.getElementById('nl-clinical-map');
     if(nlClinical) nlClinical.style.display='';
     // Definições visível apenas para admin
@@ -21068,6 +21390,13 @@ document.addEventListener('DOMContentLoaded',()=>{
     document.body.classList.add('pm');
     nav('bilhetes-eqb-form');
     renderBilhetesEqbForm(params);
+    return;
+  }
+  if(params.get('mode')==='camisolas'){
+    document.getElementById('login-overlay').classList.add('hidden');
+    document.body.classList.add('pm');
+    nav('camisolas-form');
+    renderCamisolasForm();
     return;
   }
   if(params.get('mode')==='wellness'){
