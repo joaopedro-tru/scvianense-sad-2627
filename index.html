@@ -12250,13 +12250,8 @@ tbody td{border-bottom:1px solid #e8e8e8;vertical-align:middle}
 </style></head><body>${bodyContent}</body></html>`;
   }
 
-  const win=window.open('','_blank');
-  if(!win){ toast('❌ Pop-up bloqueado. Permite pop-ups para esta página.'); return; }
-  win.document.write(html);
-  win.document.close();
-  win.focus();
-  setTimeout(()=>{ win.print(); },600);
-  toast('📄 Diálogo de impressão aberto — escolhe "Guardar como PDF".');
+  const fname=`Calendario_${squadName.replace(/\s+/g,'-')}_${from||'inicio'}_${to||'fim'}.pdf`;
+  _pdfDownload(html, fname, 'landscape');
 }
 
 // ── GAME DETAIL (TABS: PRÉ-JOGO / PÓS-JOGO) ──────────────────────────────────
@@ -14035,12 +14030,8 @@ function exportGamePDF(){
 </body>
 </html>`;
 
-  const win=window.open('','_blank','width=900,height=700');
-  if(!win){ toast('⚠️ Permite popups para exportar o PDF.'); return; }
-  win.document.write(html);
-  win.document.close();
-  win.focus();
-  setTimeout(()=>win.print(),400);
+  const fname=`Relatorio_${(ev.opponent||'Jogo').replace(/\s+/g,'-')}_${ev.date||''}.pdf`;
+  _pdfDownload(html, fname, 'landscape');
 }
 
 function saveCoordReport(gameId){
@@ -15046,6 +15037,28 @@ function saveTokEdit(){
 }
 
 // ── CONVOCATÓRIA PDF ──────────────────────────────────────────────────────────
+// ── PDF DOWNLOAD HELPER (html2pdf → direct blob download, no popup) ───────────
+async function _pdfDownload(htmlStr, filename, orientation='portrait'){
+  toast('⏳ A gerar PDF...');
+  try{
+    if(!window.html2pdf) await new Promise((res,rej)=>{
+      const s=document.createElement('script');
+      s.src='https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+      s.onload=res; s.onerror=()=>rej(new Error('html2pdf não carregou'));
+      document.head.appendChild(s);
+    });
+    const fname=(filename||'documento.pdf').replace(/[^\wÀ-ɏ\s\-\.]/g,'').trim().replace(/\s+/g,'-');
+    await html2pdf().set({
+      margin:[8,8,8,8],
+      filename:fname,
+      image:{type:'jpeg',quality:0.97},
+      html2canvas:{scale:2,useCORS:true,logging:false,allowTaint:true},
+      jsPDF:{unit:'mm',format:'a4',orientation}
+    }).from(htmlStr).save();
+    toast('✅ PDF descarregado!');
+  }catch(e){ toast('❌ Erro ao gerar PDF: '+e.message); }
+}
+
 function generateConvocatoriaPDF(evId){
   const ev=DB.getEvent(evId); if(!ev)return;
   const _cr2=ev.convocatoria||{};
@@ -15227,10 +15240,7 @@ ${allStaffPdf.map(s=>`<tr><td style="font-weight:700;font-size:12px;width:55%">$
 ${hasNotes?`<div class="obs-box"><div class="obs-label">Observações</div><div style="font-size:11px">${conv.notes}</div></div>`:''}
 <div class="footer">SC Vianense SAD · Gerado em ${new Date().toLocaleDateString('pt-PT')} ${new Date().toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})} · ${convocados.length} atletas convocados${allStaffPdf.length?' · '+allStaffPdf.length+' staff':''}</div>
 </div>`;
-  const contentDiv=document.getElementById('pdf-conv-content');
-  contentDiv.innerHTML=css+inner;
-  contentDiv._pdfTitle=pdfTitle;
-  document.getElementById('mo-pdf-preview').style.display='flex';
+  _pdfDownload(css+inner, pdfTitle+'.pdf', 'portrait');
 }
 function closePdfPreview(){
   document.getElementById('mo-pdf-preview').style.display='none';
@@ -17573,7 +17583,11 @@ function printKit(){
     <th style="background:#f0f0f0;padding:8px 10px;text-align:center;font-size:11px;text-transform:uppercase;letter-spacing:.4px;border:1px solid #ddd;width:130px">Nome Camisola</th>
     <th style="background:#f0f0f0;padding:8px 10px;text-align:center;font-size:11px;text-transform:uppercase;letter-spacing:.4px;border:1px solid #ddd;width:80px">Nº Camisola</th>
   </tr>`;
-  _kitOverlay('SC Vianense SAD — Equipamento',`${squadLabel} · ${new Date().toLocaleDateString('pt-PT')}`,head,rows);
+  const kitHtml=`<style>*{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif}body{color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style>
+<div style="padding:16px 14px"><h2 style="font-size:18px;margin:0 0 4px">SC Vianense SAD — Equipamento</h2>
+<p style="font-size:12px;color:#666;margin:0 0 18px">${squadLabel} · ${new Date().toLocaleDateString('pt-PT')}</p>
+<table style="width:100%;border-collapse:collapse;font-size:13px"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
+  _pdfDownload(kitHtml, `Equipamento_${squadLabel.replace(/\s+/g,'-')}_${new Date().toLocaleDateString('pt-PT').replace(/\//g,'-')}.pdf`, 'portrait');
 }
 
 function exportRouparia(){
@@ -19332,11 +19346,8 @@ async function renderBilhetesAdmin(){
 function printBilhetes(){
   const tpl=document.getElementById('bilhetes-print-tpl');
   if(!tpl) return;
-  const w=window.open('','_blank');
-  w.document.write(`<!DOCTYPE html><html><head><title>Bilhetes — SC Vianense</title>
-    <style>body{font-family:Arial,sans-serif;padding:24px;color:#000;max-width:700px;margin:0 auto}@media print{body{padding:0}}</style>
-    </head><body>${tpl.innerHTML}</body></html>`);
-  w.document.close(); w.focus(); setTimeout(()=>w.print(),300);
+  const bilhHtml=`<style>*{box-sizing:border-box;font-family:Arial,sans-serif}body{color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style><div style="padding:16px 14px">${tpl.innerHTML}</div>`;
+  _pdfDownload(bilhHtml, 'Bilhetes_SC_Vianense.pdf', 'portrait');
 }
 
 // ── BILHETES EQUIPA B (Sub-23) ────────────────────────────────────────────────
@@ -19526,11 +19537,8 @@ async function saveBilheteEqbReq(id){
 function printBilhetesEqb(){
   const tpl=document.getElementById('bilhetes-eqb-print-tpl');
   if(!tpl) return;
-  const w=window.open('','_blank');
-  w.document.write(`<!DOCTYPE html><html><head><title>Convites Sub-23 — SC Vianense</title>
-    <style>body{font-family:Arial,sans-serif;padding:24px;color:#000;max-width:700px;margin:0 auto}@media print{body{padding:0}}</style>
-    </head><body>${tpl.innerHTML}</body></html>`);
-  w.document.close(); w.focus(); setTimeout(()=>w.print(),300);
+  const bilhEqbHtml=`<style>*{box-sizing:border-box;font-family:Arial,sans-serif}body{color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style><div style="padding:16px 14px">${tpl.innerHTML}</div>`;
+  _pdfDownload(bilhEqbHtml, 'Convites_Sub23_SC_Vianense.pdf', 'portrait');
 }
 
 // ── PSE/WELLNESS SPARKLINE ────────────────────────────────────────────────────
