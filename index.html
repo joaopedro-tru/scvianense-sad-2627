@@ -15042,7 +15042,7 @@ async function _convH2CPdf(htmlContent, pdfTitle){
   toast('⏳ A gerar PDF...');
   // Div off-screen: renderizável mas invisível ao utilizador
   const tmp=document.createElement('div');
-  tmp.style.cssText='position:fixed;top:0;left:-9999px;width:740px;background:#fff;overflow:visible;z-index:-1';
+  tmp.style.cssText='position:absolute;top:0;left:-9999px;width:740px;background:#fff;z-index:-1';
   tmp.innerHTML=htmlContent;
   document.body.appendChild(tmp);
   try{
