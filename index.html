@@ -6210,16 +6210,24 @@ function parseZeroZeroCareer(raw){
   const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
   const noise=/^(hist[óo]rico|futebol|futsal|futebol de praia|[ée]poca.*|equipa|j|g|ast|d)$/i;
   const rows=[]; let season='',team='',cat='';
-  for(const line of lines){
+  const n=v=>v==='-'?null:parseInt(v,10);
+  for(let line of lines){
     let m=line.match(/^(\d{4}\/\d{2})\s*(.*)$/);
-    if(m){ season=m[1]; if(m[2]&&!/^[-\d]/.test(m[2])) team=m[2].trim(); continue; }
+    if(m){ season=m[1]; line=(m[2]||'').trim(); if(!line) continue; }
     m=line.match(/^\[(.+)\]$/);
     if(m){ cat=m[1]; continue; }
+    // só números: J G A (escalões de formação — equipa/escalão vieram nas linhas anteriores)
     m=line.match(/^(\d+|-)\s+(\d+|-)\s+(\d+|-)(?:\s+(?:\d+|-))*$/);
     if(m&&season&&team){
-      const n=v=>v==='-'?null:parseInt(v,10);
       rows.push({season,team,category:cat,games:n(m[1]),goals:n(m[2]),assists:n(m[3])});
       cat=''; continue;
+    }
+    // equipa + números na mesma linha (seniores): "Cerveira  25  4  0"
+    m=line.match(/^(.+?)\s+(\d+|-)\s+(\d+|-)\s+(\d+|-)(?:\s+(?:\d+|-))*$/);
+    if(m&&season&&/\D/.test(m[1])){
+      team=m[1].trim(); cat='';
+      rows.push({season,team,category:'',games:n(m[2]),goals:n(m[3]),assists:n(m[4])});
+      continue;
     }
     if(noise.test(line)||line.length<2) continue;
     team=line; cat='';
