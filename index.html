@@ -5763,7 +5763,7 @@ function renderPlayer(){
   const {trainAttended,gamesConv,gamesPlayed,goals,assists,yellows,reds,avgRating}=statsAll;
   const statsOff=computeSquadStats(selSq,'official');
   const statsFri=computeSquadStats(selSq,'friendly');
-  window._playerPdfCtx={statsOff,statsAll,selSq,primarySq,pSquads};
+  window._playerPdfCtx={statsOff,statsAll,selSq,primarySq,pSquads,computeSquadStats};
 
   // GR stats (only for GR position players)
   let grGames=0, grGoalsConceded=0, grDefTotal=0, grOffTotal=0;
@@ -6215,7 +6215,7 @@ function parseZeroZeroCareer(raw){
     if(m){ season=m[1]; if(m[2]&&!/^[-\d]/.test(m[2])) team=m[2].trim(); continue; }
     m=line.match(/^\[(.+)\]$/);
     if(m){ cat=m[1]; continue; }
-    m=line.match(/^(\d+|-)\s+(\d+|-)\s+(\d+|-)$/);
+    m=line.match(/^(\d+|-)\s+(\d+|-)\s+(\d+|-)(?:\s+(?:\d+|-))*$/);
     if(m&&season&&team){
       const n=v=>v==='-'?null:parseInt(v,10);
       rows.push({season,team,category:cat,games:n(m[1]),goals:n(m[2]),assists:n(m[3])});
@@ -6270,6 +6270,7 @@ function _renderPlayerCareer(p){
       ${canEdit?`<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
         <button onclick="careerAddRow()" style="padding:7px 14px;border:1px dashed var(--border);border-radius:8px;background:none;color:var(--text);font-size:12px;cursor:pointer">+ Adicionar linha</button>
         <button onclick="careerSave()" style="padding:7px 14px;border:none;border-radius:8px;background:var(--primary,#1a56db);color:#fff;font-size:12px;font-weight:700;cursor:pointer">💾 Guardar</button>
+        ${rows.length?`<button onclick="careerClearAll()" style="padding:7px 14px;border:1px solid #fca5a5;border-radius:8px;background:none;color:#dc2626;font-size:12px;cursor:pointer;margin-left:auto">🗑️ Apagar tudo</button>`:''}
       </div>`:''}
     </div>
     ${canEdit?`<div class="card">
@@ -6298,12 +6299,21 @@ function careerSave(){
   _careerDraft=null;
   toast('✅ Carreira guardada!'); _renderPlayerCareer(player);
 }
+function careerClearAll(){
+  const n=(_careerDraft?.rows||player.career||[]).length;
+  if(!confirm(`Apagar as ${n} linhas de carreira de ${dn(player)}?`)) return;
+  DB.updatePlayer(player.id,{career:[],zerozeroUrl:null});
+  player={...player,career:[],zerozeroUrl:null};
+  _careerDraft=null;
+  toast('🗑️ Histórico apagado.'); _renderPlayerCareer(player);
+}
 function careerImport(){
   const raw=document.getElementById('career-paste')?.value||'';
   if(!raw.trim()){ toast('⚠️ Cola primeiro o texto do zerozero.'); return; }
   const res=parseZeroZeroCareer(raw);
   if(!res.rows.length){ toast('❌ Não encontrei linhas de carreira no texto.'); return; }
-  if((player.career||[]).length&&!confirm(`Substituir as ${player.career.length} linhas atuais por ${res.rows.length} importadas?`)) return;
+  const cur=(_careerDraft?.rows||player.career||[]).length;
+  if(cur&&!confirm(`Substituir as ${cur} linhas atuais por ${res.rows.length} importadas?`)) return;
   const changes={career:res.rows};
   if(res.zzUrl) changes.zerozeroUrl=res.zzUrl;
   DB.updatePlayer(player.id,changes);
@@ -6326,12 +6336,23 @@ function exportPlayerPDF(){
     ['Pé dominante',FEET[p.dominantFoot]],
     ['Altura',p.height?p.height+' cm':null],
     ['Peso',p.weight?p.weight+' kg':null],
-    ['Escalão',SQUADS[sq]||sq||null],
+    ['Escalão',(ctx.pSquads||[]).map(s=>SQUADS[s]||s).join(' · ')||SQUADS[sq]||sq||null],
     ['Nº camisola',p.number?'#'+p.number:null],
     ['Clube anterior',p.previousClub]
   ].filter(x=>x[1]);
   const infoHtml=info.map(([l,v])=>`<div style="padding:5px 0;border-bottom:1px solid #eee"><div style="font-size:9px;text-transform:uppercase;letter-spacing:.5px;color:#888">${l}</div><div style="font-size:12px;font-weight:600">${_cEsc(v)}</div></div>`).join('');
-  const sbox=(l,v)=>`<div style="flex:1;min-width:70px;background:#f0f4ff;border-radius:8px;padding:10px 8px;text-align:center"><div style="font-size:20px;font-weight:800;color:#1a3d6e">${v}</div><div style="font-size:9px;text-transform:uppercase;letter-spacing:.4px;color:#666;font-weight:700;margin-top:2px">${l}</div></div>`;
+  // Stats da época atual (jogos oficiais) por escalão em que o jogador atuou/foi convocado
+  const sqCandidates=[...new Set([...(ctx.pSquads||[]),...Object.keys(SQUADS)])].filter(s=>s&&s!=='both');
+  const sqStats=sqCandidates.map(s=>({sq:s,st:ctx.computeSquadStats?ctx.computeSquadStats(s,'official'):null}))
+    .filter(x=>x.st&&(x.st.gamesPlayed>0||x.st.gamesConv>0||x.st.goals>0||x.st.assists>0));
+  const sum=k=>sqStats.reduce((t,x)=>t+(x.st[k]||0),0);
+  const tdS='padding:6px 8px;border-bottom:1px solid #eee;text-align:center;font-size:11px';
+  const thS='padding:6px 8px;font-size:10px;font-weight:700;text-align:center';
+  const statsHtml=sqStats.length?`<table style="width:100%;border-collapse:collapse">
+    <thead><tr style="background:#1a3d6e;color:#fff"><th style="${thS};text-align:left">Escalão</th><th style="${thS}">Conv.</th><th style="${thS}">Jogos</th><th style="${thS}">Min.</th><th style="${thS}">Golos</th><th style="${thS}">Assist.</th><th style="${thS}">Amarelos</th><th style="${thS}">Vermelhos</th><th style="${thS}">Nota média</th></tr></thead>
+    <tbody>${sqStats.map((x,i)=>`<tr style="${i%2?'background:#f7f7f7':''}"><td style="${tdS};text-align:left;font-weight:700">${_cEsc(SQUADS[x.sq]||x.sq)}</td><td style="${tdS}">${x.st.gamesConv}</td><td style="${tdS}">${x.st.gamesPlayed}</td><td style="${tdS}">${x.st.minutes}</td><td style="${tdS}">${x.st.goals}</td><td style="${tdS}">${x.st.assists}</td><td style="${tdS}">${x.st.yellows}</td><td style="${tdS}">${x.st.reds}</td><td style="${tdS}">${x.st.avgRating??'—'}</td></tr>`).join('')}
+    ${sqStats.length>1?`<tr style="background:#f0f4ff;font-weight:800"><td style="${tdS};text-align:left">Total</td><td style="${tdS}">${sum('gamesConv')}</td><td style="${tdS}">${sum('gamesPlayed')}</td><td style="${tdS}">${sum('minutes')}</td><td style="${tdS}">${sum('goals')}</td><td style="${tdS}">${sum('assists')}</td><td style="${tdS}">${sum('yellows')}</td><td style="${tdS}">${sum('reds')}</td><td style="${tdS}">—</td></tr>`:''}</tbody></table>`
+    :`<p style="font-size:11px;color:#999">Sem jogos oficiais registados nesta época.</p>`;
   const rows=(p.career||[]);
   const tot=rows.reduce((t,r)=>({g:t.g+(r.games||0),go:t.go+(r.goals||0),as:t.as+(r.assists||0)}),{g:0,go:0,as:0});
   const th='padding:6px 8px;font-size:10px;text-align:left;font-weight:700';
@@ -6354,10 +6375,8 @@ function exportPlayerPDF(){
     </div>
     <div style="${h2}">Informação Básica</div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 16px">${infoHtml}</div>
-    <div style="${h2}">Estatísticas ${SQUADS[sq]?`— ${_cEsc(SQUADS[sq])}`:''} · Jogos Oficiais</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      ${sbox('Jogos',so.gamesPlayed??0)}${sbox('Minutos',so.minutes??0)}${sbox('Golos',so.goals??0)}${sbox('Assist.',so.assists??0)}${sbox('Amarelos',so.yellows??0)}${sbox('Vermelhos',so.reds??0)}${sbox('Nota média',so.avgRating??'—')}
-    </div>
+    <div style="${h2}">Estatísticas da Época Atual (2026/27) · Jogos Oficiais</div>
+    ${statsHtml}
     <div style="${h2}">Histórico de Carreira</div>
     ${careerHtml}
     <div style="margin-top:18px;padding-top:8px;border-top:1px solid #eee;text-align:center;font-size:9px;color:#bbb">SC Vianense SAD · ${dateStr}</div>
