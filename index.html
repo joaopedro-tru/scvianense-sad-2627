@@ -6212,7 +6212,7 @@ function parseZeroZeroCareer(raw){
   const rows=[]; let season='',team='',cat='';
   const n=v=>v==='-'?null:parseInt(v,10);
   for(let line of lines){
-    let m=line.match(/^(\d{4}\/\d{2})\s*(.*)$/);
+    let m=line.match(/^(\d{4}(?:\/\d{2})?)(?:\s+(.*))?$/); // "2025/26" ou ano único "2026" (ligas de ano civil)
     if(m){ season=m[1]; line=(m[2]||'').trim(); if(!line) continue; }
     m=line.match(/^\[(.+)\]$/);
     if(m){ cat=m[1]; continue; }
@@ -6232,7 +6232,9 @@ function parseZeroZeroCareer(raw){
     if(noise.test(line)||line.length<2) continue;
     team=line; cat='';
   }
-  const filtered=rows.filter(r=>parseInt(r.season.slice(0,4),10)<=CAREER_MAX_SEASON_START);
+  // Ano único (ex.: "2026") equivale à época que começa no ano anterior (2025/26)
+  const startYear=s=>{ const y=parseInt(s.slice(0,4),10); return s.includes('/')?y:y-1; };
+  const filtered=rows.filter(r=>startYear(r.season)<=CAREER_MAX_SEASON_START);
   return {rows:filtered,total:rows.length,skipped:rows.length-filtered.length,zzUrl};
 }
 
