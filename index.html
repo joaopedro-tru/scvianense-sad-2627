@@ -5763,6 +5763,7 @@ function renderPlayer(){
   const {trainAttended,gamesConv,gamesPlayed,goals,assists,yellows,reds,avgRating}=statsAll;
   const statsOff=computeSquadStats(selSq,'official');
   const statsFri=computeSquadStats(selSq,'friendly');
+  window._playerPdfCtx={statsOff,statsAll,selSq,primarySq,pSquads};
 
   // GR stats (only for GR position players)
   let grGames=0, grGoalsConceded=0, grDefTotal=0, grOffTotal=0;
@@ -6054,6 +6055,7 @@ function renderPlayer(){
   const tabBar=`<div style="display:flex;border-bottom:2px solid var(--border);margin-bottom:18px;gap:0">
     <button class="tab-btn${playerTab==='dados'?' tab-active':''}" data-ptab="dados" style="padding:10px 18px">Dados</button>
     <button class="tab-btn${playerTab==='stats'?' tab-active':''}" data-ptab="stats" style="padding:10px 18px">📊 Stats</button>
+    <button class="tab-btn${playerTab==='carreira'?' tab-active':''}" data-ptab="carreira" style="padding:10px 18px">🏅 Carreira</button>
     ${playerWellnessHasData===true?`<button class="tab-btn${playerTab==='wellness'?' tab-active':''}" data-ptab="wellness" style="padding:10px 18px">💤 Wellness</button>`:''}
     ${isAdmin()?`<button class="tab-btn${playerTab==='coord'?' tab-active':''}" data-ptab="coord" style="padding:10px 18px">🔍 Coord.</button>`:''}
     ${canSeeEvals()?`<button class="tab-btn${playerTab==='eval'?' tab-active':''}" data-ptab="eval" style="padding:10px 18px">⭐ Avaliação</button>`:''}
@@ -6119,6 +6121,7 @@ function renderPlayer(){
           ${p.number?`<span class="bg bg-n">#${p.number}</span>`:''}
           ${a!==null?`<span class="bg bg-n">${a} anos</span>`:''}
         </div>
+        <div style="margin-top:10px"><button onclick="exportPlayerPDF()" style="font-size:12px;padding:5px 12px;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--text);cursor:pointer">📄 PDF do Jogador</button></div>
         ${isAdmin()?`<div style="margin-top:10px">${isInactive
           ?`<button onclick="reactivatePlayer()" style="font-size:12px;padding:5px 12px;border:1px solid var(--green);border-radius:6px;background:none;color:var(--green);cursor:pointer">✅ Reativar no Plantel</button>`
           :`<button onclick="openDepartureModal()" style="font-size:12px;padding:5px 12px;border:1px solid var(--red,#c0392b);border-radius:6px;background:none;color:var(--red,#c0392b);cursor:pointer">🚪 Registar Saída</button>`
@@ -6128,6 +6131,8 @@ function renderPlayer(){
     ${tabBar}
     ${playerTab==='stats'
       ?`<div style="display:flex;flex-direction:column;gap:16px">${statsTabHTML}</div>`
+      :playerTab==='carreira'
+        ?`<div id="player-career-tab"></div>`
       :playerTab==='wellness'
         ?`<div id="player-wellness-tab"><div style="text-align:center;color:var(--muted);padding:40px 0;font-size:13px">A carregar...</div></div>`
         :playerTab==='coord'
@@ -6189,6 +6194,175 @@ function renderPlayer(){
   if(playerTab==='wellness') _renderPlayerWellness(p);
   if(playerTab==='eval') _renderPlayerEval(p);
   if(playerTab==='ficha_clinica') _renderPlayerClinicalFile(p);
+  if(playerTab==='carreira') _renderPlayerCareer(p);
+}
+
+// ── PLAYER CAREER TAB (histórico até 2025/26) ────────────────────────────────
+const CAREER_MAX_SEASON_START=2025; // só importa épocas até 2025/26
+function _cEsc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+let _careerDraft=null; // cópia editável das linhas
+
+// Converte o texto copiado do zerozero (com ou sem links markdown) em linhas de carreira
+function parseZeroZeroCareer(raw){
+  const urlMatch=raw.match(/https?:\/\/www\.zerozero\.pt\/jogador\/[^\/\s)]+\/(\d+)/);
+  const zzUrl=urlMatch?urlMatch[0]:null;
+  const text=raw.replace(/\[([^\]]*)\]\((?:https?:[^)]*)\)/g,'$1'); // [txt](url) -> txt
+  const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  const noise=/^(hist[óo]rico|futebol|futsal|futebol de praia|[ée]poca.*|equipa|j|g|ast|d)$/i;
+  const rows=[]; let season='',team='',cat='';
+  for(const line of lines){
+    let m=line.match(/^(\d{4}\/\d{2})\s*(.*)$/);
+    if(m){ season=m[1]; if(m[2]&&!/^[-\d]/.test(m[2])) team=m[2].trim(); continue; }
+    m=line.match(/^\[(.+)\]$/);
+    if(m){ cat=m[1]; continue; }
+    m=line.match(/^(\d+|-)\s+(\d+|-)\s+(\d+|-)$/);
+    if(m&&season&&team){
+      const n=v=>v==='-'?null:parseInt(v,10);
+      rows.push({season,team,category:cat,games:n(m[1]),goals:n(m[2]),assists:n(m[3])});
+      cat=''; continue;
+    }
+    if(noise.test(line)||line.length<2) continue;
+    team=line; cat='';
+  }
+  const filtered=rows.filter(r=>parseInt(r.season.slice(0,4),10)<=CAREER_MAX_SEASON_START);
+  return {rows:filtered,total:rows.length,skipped:rows.length-filtered.length,zzUrl};
+}
+
+function _careerRowsHTML(rows,editable){
+  if(!rows.length) return `<p style="color:var(--muted);font-size:13px;text-align:center;padding:18px 0">Sem histórico de carreira registado.</p>`;
+  const th='padding:6px;font-size:11px;color:var(--muted);font-weight:600';
+  const inp='width:100%;padding:5px 6px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text);font-family:inherit';
+  return `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
+    <thead><tr style="border-bottom:2px solid var(--border)">
+      <th style="${th};text-align:left;width:80px">Época</th><th style="${th};text-align:left">Equipa</th><th style="${th};text-align:left">Escalão</th>
+      <th style="${th};text-align:center;width:52px">J</th><th style="${th};text-align:center;width:52px">G</th><th style="${th};text-align:center;width:52px">A</th>${editable?`<th style="width:34px"></th>`:''}
+    </tr></thead><tbody>${rows.map((r,i)=>editable?`<tr style="border-bottom:1px solid var(--border)">
+      <td style="padding:4px"><input data-cr="${i}" data-f="season" value="${_cEsc(r.season)}" style="${inp}"></td>
+      <td style="padding:4px"><input data-cr="${i}" data-f="team" value="${_cEsc(r.team)}" style="${inp}"></td>
+      <td style="padding:4px"><input data-cr="${i}" data-f="category" value="${_cEsc(r.category)}" style="${inp}"></td>
+      <td style="padding:4px"><input data-cr="${i}" data-f="games" type="number" min="0" value="${r.games??''}" style="${inp};text-align:center"></td>
+      <td style="padding:4px"><input data-cr="${i}" data-f="goals" type="number" min="0" value="${r.goals??''}" style="${inp};text-align:center"></td>
+      <td style="padding:4px"><input data-cr="${i}" data-f="assists" type="number" min="0" value="${r.assists??''}" style="${inp};text-align:center"></td>
+      <td style="padding:4px;text-align:center"><button onclick="careerDelRow(${i})" style="border:none;background:none;color:#dc2626;cursor:pointer;font-size:16px">×</button></td>
+    </tr>`:`<tr style="border-bottom:1px solid var(--border)">
+      <td style="padding:8px 6px;font-size:12px;color:var(--muted);white-space:nowrap">${_cEsc(r.season)}</td>
+      <td style="padding:8px 6px;font-size:13px;font-weight:600">${_cEsc(r.team)}</td>
+      <td style="padding:8px 6px;font-size:12px;color:var(--muted)">${_cEsc(r.category)}</td>
+      <td style="padding:8px 6px;text-align:center;font-size:13px">${r.games??'—'}</td>
+      <td style="padding:8px 6px;text-align:center;font-size:13px">${r.goals??'—'}</td>
+      <td style="padding:8px 6px;text-align:center;font-size:13px">${r.assists??'—'}</td>
+    </tr>`).join('')}</tbody></table></div>`;
+}
+
+function _renderPlayerCareer(p){
+  const el=document.getElementById('player-career-tab'); if(!el) return;
+  const canEdit=isAdmin();
+  if(!_careerDraft||_careerDraft.pid!==p.id) _careerDraft={pid:p.id,rows:(p.career||[]).map(r=>({...r}))};
+  const rows=_careerDraft.rows;
+  const zz=p.zerozeroUrl?`<a href="${_cEsc(p.zerozeroUrl)}" target="_blank" rel="noopener" style="font-size:12px;color:var(--primary);text-decoration:none">🔗 Ver no zerozero</a>`:'';
+  el.innerHTML=`<div style="display:flex;flex-direction:column;gap:16px">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+        <h3 style="font-size:13px;font-weight:700;margin:0">🏅 Histórico de Carreira <span style="font-weight:400;color:var(--muted)">(até 2025/26)</span></h3>
+        <div style="display:flex;gap:10px;align-items:center">${zz}<button onclick="exportPlayerPDF()" style="font-size:12px;padding:5px 12px;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--text);cursor:pointer">📄 PDF</button></div>
+      </div>
+      ${_careerRowsHTML(rows,canEdit)}
+      ${canEdit?`<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button onclick="careerAddRow()" style="padding:7px 14px;border:1px dashed var(--border);border-radius:8px;background:none;color:var(--text);font-size:12px;cursor:pointer">+ Adicionar linha</button>
+        <button onclick="careerSave()" style="padding:7px 14px;border:none;border-radius:8px;background:var(--primary,#1a56db);color:#fff;font-size:12px;font-weight:700;cursor:pointer">💾 Guardar</button>
+      </div>`:''}
+    </div>
+    ${canEdit?`<div class="card">
+      <h3 style="font-size:13px;font-weight:700;margin-bottom:6px">📥 Importar do zerozero</h3>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 8px">Copia a tabela "Histórico" do perfil do jogador no zerozero e cola aqui. Só são importadas épocas até 2025/26. Substitui as linhas atuais.</p>
+      <textarea id="career-paste" rows="6" placeholder="Cola aqui o texto copiado do zerozero..." style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-size:12px;font-family:inherit;background:var(--bg);color:var(--text)"></textarea>
+      <button onclick="careerImport()" style="margin-top:8px;padding:7px 14px;border:none;border-radius:8px;background:var(--primary,#1a56db);color:#fff;font-size:12px;font-weight:700;cursor:pointer">Importar</button>
+    </div>`:''}
+  </div>`;
+}
+
+function _careerReadInputs(){
+  if(!_careerDraft) return;
+  document.querySelectorAll('#player-career-tab [data-cr]').forEach(inp=>{
+    const i=+inp.dataset.cr, f=inp.dataset.f, r=_careerDraft.rows[i]; if(!r) return;
+    r[f]=(f==='games'||f==='goals'||f==='assists')?(inp.value===''?null:parseInt(inp.value,10)):inp.value.trim();
+  });
+}
+function careerAddRow(){ _careerReadInputs(); _careerDraft.rows.push({season:'',team:'',category:'',games:null,goals:null,assists:null}); _renderPlayerCareer(player); }
+function careerDelRow(i){ _careerReadInputs(); _careerDraft.rows.splice(i,1); _renderPlayerCareer(player); }
+function careerSave(){
+  _careerReadInputs();
+  const rows=_careerDraft.rows.filter(r=>r.season||r.team);
+  DB.updatePlayer(player.id,{career:rows});
+  player={...player,career:rows};
+  _careerDraft=null;
+  toast('✅ Carreira guardada!'); _renderPlayerCareer(player);
+}
+function careerImport(){
+  const raw=document.getElementById('career-paste')?.value||'';
+  if(!raw.trim()){ toast('⚠️ Cola primeiro o texto do zerozero.'); return; }
+  const res=parseZeroZeroCareer(raw);
+  if(!res.rows.length){ toast('❌ Não encontrei linhas de carreira no texto.'); return; }
+  if((player.career||[]).length&&!confirm(`Substituir as ${player.career.length} linhas atuais por ${res.rows.length} importadas?`)) return;
+  const changes={career:res.rows};
+  if(res.zzUrl) changes.zerozeroUrl=res.zzUrl;
+  DB.updatePlayer(player.id,changes);
+  player={...player,...changes};
+  _careerDraft=null;
+  toast(`✅ ${res.rows.length} linhas importadas${res.skipped?` (${res.skipped} da época atual ignoradas)`:''}.`);
+  _renderPlayerCareer(player);
+}
+
+// ── PDF DO JOGADOR (dados básicos + stats + carreira) ────────────────────────
+function exportPlayerPDF(){
+  const p=player; if(!p) return;
+  const ctx=window._playerPdfCtx||{}; const so=ctx.statsOff||{}; const sq=ctx.selSq||ctx.primarySq;
+  const a=age(p.dob);
+  const pos=[p.position,p.position2,p.position3].filter(Boolean).map(x=>POS[x]||x).join(' · ');
+  const info=[
+    ['Data de nascimento',p.dob?`${fmtDate(p.dob)}${a!==null?` (${a} anos)`:''}`:null],
+    ['Nacionalidade',p.nationality],
+    ['Posição',pos||null],
+    ['Pé dominante',FEET[p.dominantFoot]],
+    ['Altura',p.height?p.height+' cm':null],
+    ['Peso',p.weight?p.weight+' kg':null],
+    ['Escalão',SQUADS[sq]||sq||null],
+    ['Nº camisola',p.number?'#'+p.number:null],
+    ['Clube anterior',p.previousClub]
+  ].filter(x=>x[1]);
+  const infoHtml=info.map(([l,v])=>`<div style="padding:5px 0;border-bottom:1px solid #eee"><div style="font-size:9px;text-transform:uppercase;letter-spacing:.5px;color:#888">${l}</div><div style="font-size:12px;font-weight:600">${_cEsc(v)}</div></div>`).join('');
+  const sbox=(l,v)=>`<div style="flex:1;min-width:70px;background:#f0f4ff;border-radius:8px;padding:10px 8px;text-align:center"><div style="font-size:20px;font-weight:800;color:#1a3d6e">${v}</div><div style="font-size:9px;text-transform:uppercase;letter-spacing:.4px;color:#666;font-weight:700;margin-top:2px">${l}</div></div>`;
+  const rows=(p.career||[]);
+  const tot=rows.reduce((t,r)=>({g:t.g+(r.games||0),go:t.go+(r.goals||0),as:t.as+(r.assists||0)}),{g:0,go:0,as:0});
+  const th='padding:6px 8px;font-size:10px;text-align:left;font-weight:700';
+  let prev='';
+  const careerHtml=rows.length?`<table style="width:100%;border-collapse:collapse;font-size:11px">
+    <thead><tr style="background:#1a3d6e;color:#fff"><th style="${th};width:70px">Época</th><th style="${th}">Equipa</th><th style="${th}">Escalão</th><th style="${th};text-align:center;width:40px">J</th><th style="${th};text-align:center;width:40px">G</th><th style="${th};text-align:center;width:40px">A</th></tr></thead>
+    <tbody>${rows.map((r,i)=>{const show=r.season!==prev; prev=r.season; return `<tr style="${i%2?'background:#f7f7f7':''}"><td style="padding:5px 8px;border-bottom:1px solid #eee;font-weight:700;color:#1a3d6e">${show?_cEsc(r.season):''}</td><td style="padding:5px 8px;border-bottom:1px solid #eee;font-weight:600">${_cEsc(r.team)}</td><td style="padding:5px 8px;border-bottom:1px solid #eee;color:#555">${_cEsc(r.category)}</td><td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:center">${r.games??'-'}</td><td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:center">${r.goals??'-'}</td><td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:center">${r.assists??'-'}</td></tr>`;}).join('')}
+    <tr style="background:#f0f4ff;font-weight:800"><td colspan="3" style="padding:6px 8px">Total</td><td style="padding:6px 8px;text-align:center">${tot.g}</td><td style="padding:6px 8px;text-align:center">${tot.go}</td><td style="padding:6px 8px;text-align:center">${tot.as}</td></tr></tbody></table>`
+    :`<p style="font-size:11px;color:#999">Sem histórico de carreira registado.</p>`;
+  const h2='font-size:12px;font-weight:800;color:#1a3d6e;text-transform:uppercase;letter-spacing:.5px;margin:18px 0 8px;padding-bottom:4px;border-bottom:2px solid #1a3d6e';
+  const dateStr=new Date().toLocaleDateString('pt-PT');
+  const html=`<style>*{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif}body{color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style>
+  <div style="padding:20px 18px">
+    <div style="display:flex;align-items:center;gap:14px;padding-bottom:12px;border-bottom:3px solid #1a3d6e">
+      <img src="https://radiogeice.com/wp-content/uploads/2022/08/SC_VIANENSE.png" style="width:48px;height:48px;object-fit:contain" onerror="this.style.display='none'">
+      <div style="flex:1"><div style="font-size:10px;color:#888;text-transform:uppercase;letter-spacing:.8px">SC Vianense SAD · Ficha de Jogador</div>
+        <div style="font-size:20px;font-weight:800;color:#1a3d6e">${_cEsc(p.name||dn(p))}</div>
+        ${p.alcunha?`<div style="font-size:11px;color:#666">"${_cEsc(p.alcunha)}"</div>`:''}</div>
+      ${p.photoUrl?`<img src="${_cEsc(p.photoUrl)}" crossorigin="anonymous" style="width:64px;height:64px;object-fit:cover;border-radius:8px" onerror="this.style.display='none'">`:''}
+    </div>
+    <div style="${h2}">Informação Básica</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 16px">${infoHtml}</div>
+    <div style="${h2}">Estatísticas ${SQUADS[sq]?`— ${_cEsc(SQUADS[sq])}`:''} · Jogos Oficiais</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      ${sbox('Jogos',so.gamesPlayed??0)}${sbox('Minutos',so.minutes??0)}${sbox('Golos',so.goals??0)}${sbox('Assist.',so.assists??0)}${sbox('Amarelos',so.yellows??0)}${sbox('Vermelhos',so.reds??0)}${sbox('Nota média',so.avgRating??'—')}
+    </div>
+    <div style="${h2}">Histórico de Carreira</div>
+    ${careerHtml}
+    <div style="margin-top:18px;padding-top:8px;border-top:1px solid #eee;text-align:center;font-size:9px;color:#bbb">SC Vianense SAD · ${dateStr}</div>
+  </div>`;
+  _pdfDownload(html,`Ficha_${(p.name||dn(p)).replace(/\s+/g,'-')}.pdf`,'portrait');
 }
 
 // ── PLAYER EVALUATION TAB ────────────────────────────────────────────────────
