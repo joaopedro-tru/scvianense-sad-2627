@@ -6056,6 +6056,7 @@ function renderPlayer(){
     <button class="tab-btn${playerTab==='dados'?' tab-active':''}" data-ptab="dados" style="padding:10px 18px">Dados</button>
     <button class="tab-btn${playerTab==='stats'?' tab-active':''}" data-ptab="stats" style="padding:10px 18px">📊 Stats</button>
     <button class="tab-btn${playerTab==='carreira'?' tab-active':''}" data-ptab="carreira" style="padding:10px 18px">🏅 Carreira</button>
+    ${isAdmin()?`<button class="tab-btn${playerTab==='monit'?' tab-active':''}" data-ptab="monit" style="padding:10px 18px">📋 Monitorização</button>`:''}
     ${playerWellnessHasData===true?`<button class="tab-btn${playerTab==='wellness'?' tab-active':''}" data-ptab="wellness" style="padding:10px 18px">💤 Wellness</button>`:''}
     ${isAdmin()?`<button class="tab-btn${playerTab==='coord'?' tab-active':''}" data-ptab="coord" style="padding:10px 18px">🔍 Coord.</button>`:''}
     ${canSeeEvals()?`<button class="tab-btn${playerTab==='eval'?' tab-active':''}" data-ptab="eval" style="padding:10px 18px">⭐ Avaliação</button>`:''}
@@ -6133,6 +6134,8 @@ function renderPlayer(){
       ?`<div style="display:flex;flex-direction:column;gap:16px">${statsTabHTML}</div>`
       :playerTab==='carreira'
         ?`<div id="player-career-tab"></div>`
+      :playerTab==='monit'
+        ?`<div id="player-monit-tab"></div>`
       :playerTab==='wellness'
         ?`<div id="player-wellness-tab"><div style="text-align:center;color:var(--muted);padding:40px 0;font-size:13px">A carregar...</div></div>`
         :playerTab==='coord'
@@ -6195,6 +6198,7 @@ function renderPlayer(){
   if(playerTab==='eval') _renderPlayerEval(p);
   if(playerTab==='ficha_clinica') _renderPlayerClinicalFile(p);
   if(playerTab==='carreira') _renderPlayerCareer(p);
+  if(playerTab==='monit') _renderPlayerMonit(p);
 }
 
 // ── PLAYER CAREER TAB (histórico até 2025/26) ────────────────────────────────
@@ -6333,6 +6337,59 @@ function careerImport(){
   _renderPlayerCareer(player);
 }
 
+// ── OBSERVAÇÕES + PLANO DE MONITORIZAÇÃO (aparecem no PDF do jogador) ────────
+const MONIT_AREAS=['Nutrição','Ginásio / Preparação física','Fisioterapia','Psicologia','Escolar','Outro'];
+let _monitDraft=null;
+function _renderPlayerMonit(p){
+  const el=document.getElementById('player-monit-tab'); if(!el) return;
+  if(!_monitDraft||_monitDraft.pid!==p.id) _monitDraft={pid:p.id,obs:p.pdfObservations||'',items:(p.monitoring||[]).map(r=>({...r}))};
+  const d=_monitDraft;
+  const inp='width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text);font-family:inherit';
+  el.innerHTML=`<div style="display:flex;flex-direction:column;gap:16px">
+    <div class="card">
+      <h3 style="font-size:13px;font-weight:700;margin-bottom:6px">📝 Observações</h3>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 8px">Aparece no PDF do jogador. Se ficar vazio, o PDF inclui um espaço em branco para escrever à mão.</p>
+      <textarea id="monit-obs" rows="5" style="${inp}" placeholder="Observações gerais sobre o atleta...">${_cEsc(d.obs)}</textarea>
+    </div>
+    <div class="card">
+      <h3 style="font-size:13px;font-weight:700;margin-bottom:6px">📋 Plano de Monitorização</h3>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 10px">Acompanhamento do atleta (nutrição, ginásio, fisioterapia...). Só aparece no PDF se tiver itens.</p>
+      ${d.items.length?d.items.map((it,i)=>`<div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:10px">
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr auto;gap:8px;margin-bottom:8px;align-items:center">
+          <select data-mi="${i}" data-f="area" style="${inp}">${MONIT_AREAS.map(a=>`<option${a===it.area?' selected':''}>${a}</option>`).join('')}</select>
+          <input data-mi="${i}" data-f="responsible" placeholder="Responsável" value="${_cEsc(it.responsible)}" style="${inp}">
+          <input data-mi="${i}" data-f="frequency" placeholder="Frequência (ex: semanal)" value="${_cEsc(it.frequency)}" style="${inp}">
+          <button onclick="monitDelItem(${i})" style="border:none;background:none;color:#dc2626;cursor:pointer;font-size:18px">×</button>
+        </div>
+        <textarea data-mi="${i}" data-f="notes" rows="3" placeholder="Acompanhamento / indicações..." style="${inp}">${_cEsc(it.notes)}</textarea>
+      </div>`).join(''):`<p style="color:var(--muted);font-size:13px;text-align:center;padding:10px 0">Sem itens no plano.</p>`}
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button onclick="monitAddItem()" style="padding:7px 14px;border:1px dashed var(--border);border-radius:8px;background:none;color:var(--text);font-size:12px;cursor:pointer">+ Adicionar item</button>
+        <button onclick="monitSave()" style="padding:7px 14px;border:none;border-radius:8px;background:var(--primary,#1a56db);color:#fff;font-size:12px;font-weight:700;cursor:pointer">💾 Guardar</button>
+        <button onclick="exportPlayerPDF()" style="padding:7px 14px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);font-size:12px;cursor:pointer;margin-left:auto">📄 PDF</button>
+      </div>
+    </div>
+  </div>`;
+}
+function _monitRead(){
+  if(!_monitDraft) return;
+  const o=document.getElementById('monit-obs'); if(o) _monitDraft.obs=o.value;
+  document.querySelectorAll('#player-monit-tab [data-mi]').forEach(x=>{
+    const it=_monitDraft.items[+x.dataset.mi]; if(it) it[x.dataset.f]=x.value;
+  });
+}
+function monitAddItem(){ _monitRead(); _monitDraft.items.push({area:MONIT_AREAS[0],responsible:'',frequency:'',notes:''}); _renderPlayerMonit(player); }
+function monitDelItem(i){ _monitRead(); _monitDraft.items.splice(i,1); _renderPlayerMonit(player); }
+function monitSave(){
+  _monitRead();
+  const items=_monitDraft.items.filter(it=>(it.responsible||it.frequency||it.notes||'').toString().trim());
+  const obs=_monitDraft.obs.trim();
+  DB.updatePlayer(player.id,{pdfObservations:obs,monitoring:items});
+  player={...player,pdfObservations:obs,monitoring:items};
+  _monitDraft=null;
+  toast('✅ Observações e plano guardados!'); _renderPlayerMonit(player);
+}
+
 // ── PDF DO JOGADOR (dados básicos + stats + carreira) ────────────────────────
 function exportPlayerPDF(){
   const p=player; if(!p) return;
@@ -6374,6 +6431,17 @@ function exportPlayerPDF(){
     :`<p style="font-size:11px;color:#999">Sem histórico de carreira registado.</p>`;
   const h2='font-size:12px;font-weight:800;color:#1a3d6e;text-transform:uppercase;letter-spacing:.5px;margin:18px 0 8px;padding-bottom:4px;border-bottom:2px solid #1a3d6e';
   const dateStr=new Date().toLocaleDateString('pt-PT');
+  // Plano de monitorização (só se houver itens)
+  const mon=(p.monitoring||[]);
+  const thM='padding:6px 8px;font-size:10px;text-align:left;font-weight:700';
+  const monitHtml=mon.length?`<div style="${h2}">Plano de Monitorização</div>
+    <table style="width:100%;border-collapse:collapse;font-size:11px">
+      <thead><tr style="background:#1a3d6e;color:#fff"><th style="${thM};width:110px">Área</th><th style="${thM};width:100px">Responsável</th><th style="${thM};width:80px">Frequência</th><th style="${thM}">Acompanhamento</th></tr></thead>
+      <tbody>${mon.map((it,i)=>`<tr style="${i%2?'background:#f7f7f7':''}"><td style="padding:6px 8px;border-bottom:1px solid #eee;font-weight:700;color:#1a3d6e;vertical-align:top">${_cEsc(it.area)}</td><td style="padding:6px 8px;border-bottom:1px solid #eee;vertical-align:top">${_cEsc(it.responsible)||'—'}</td><td style="padding:6px 8px;border-bottom:1px solid #eee;vertical-align:top">${_cEsc(it.frequency)||'—'}</td><td style="padding:6px 8px;border-bottom:1px solid #eee;white-space:pre-wrap;vertical-align:top">${_cEsc(it.notes)||'—'}</td></tr>`).join('')}</tbody></table>`:'';
+  // Observações: texto guardado ou caixa em branco para escrever
+  const obsHtml=(p.pdfObservations||'').trim()
+    ?`<div style="border:1px solid #ddd;border-radius:6px;padding:10px 12px;font-size:11px;line-height:1.5;white-space:pre-wrap">${_cEsc(p.pdfObservations)}</div>`
+    :`<div style="border:1px solid #ccc;border-radius:6px;height:110px"></div>`;
   const html=`<style>*{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif}body{color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style>
   <div style="padding:20px 18px">
     <div style="display:flex;align-items:center;gap:14px;padding-bottom:12px;border-bottom:3px solid #1a3d6e">
@@ -6389,6 +6457,9 @@ function exportPlayerPDF(){
     ${statsHtml}
     <div style="${h2}">Histórico de Carreira</div>
     ${careerHtml}
+    ${monitHtml}
+    <div style="${h2}">Observações</div>
+    ${obsHtml}
     <div style="margin-top:18px;padding-top:8px;border-top:1px solid #eee;text-align:center;font-size:9px;color:#bbb">SC Vianense SAD · ${dateStr}</div>
   </div>`;
   _pdfDownload(html,`Ficha_${(p.name||dn(p)).replace(/\s+/g,'-')}.pdf`,'portrait');
