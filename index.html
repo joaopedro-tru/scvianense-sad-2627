@@ -6407,14 +6407,14 @@ function exportPlayerPDF(){
     ['Nº camisola',p.number?'#'+p.number:null],
     ['Clube anterior',p.previousClub]
   ].filter(x=>x[1]);
-  const infoHtml=info.map(([l,v])=>`<div style="padding:5px 0;border-bottom:1px solid #eee"><div style="font-size:9px;text-transform:uppercase;letter-spacing:.5px;color:#888">${l}</div><div style="font-size:12px;font-weight:600">${_cEsc(v)}</div></div>`).join('');
+  const infoHtml=info.map(([l,v])=>`<div style="padding:3px 0;border-bottom:1px solid #eee"><div style="font-size:9px;text-transform:uppercase;letter-spacing:.5px;color:#888">${l}</div><div style="font-size:12px;font-weight:600">${_cEsc(v)}</div></div>`).join('');
   // Stats da época atual (jogos oficiais) por escalão em que o jogador atuou/foi convocado
   const sqCandidates=[...new Set([...(ctx.pSquads||[]),...Object.keys(SQUADS)])].filter(s=>s&&s!=='both');
   const sqStats=sqCandidates.map(s=>({sq:s,st:ctx.computeSquadStats?ctx.computeSquadStats(s,'official'):null}))
     .filter(x=>x.st&&(x.st.gamesPlayed>0||x.st.gamesConv>0||x.st.goals>0||x.st.assists>0));
   const sum=k=>sqStats.reduce((t,x)=>t+(x.st[k]||0),0);
-  const tdS='padding:6px 8px;border-bottom:1px solid #eee;text-align:center;font-size:11px';
-  const thS='padding:6px 8px;font-size:10px;font-weight:700;text-align:center';
+  const tdS='padding:4px 8px;border-bottom:1px solid #eee;text-align:center;font-size:10.5px';
+  const thS='padding:5px 8px;font-size:10px;font-weight:700;text-align:center';
   const statsHtml=sqStats.length?`<table style="width:100%;border-collapse:collapse">
     <thead><tr style="background:#1a3d6e;color:#fff"><th style="${thS};text-align:left">Escalão</th><th style="${thS}">Conv.</th><th style="${thS}">Jogos</th><th style="${thS}">Min.</th><th style="${thS}">Golos</th><th style="${thS}">Assist.</th><th style="${thS}">Amarelos</th><th style="${thS}">Vermelhos</th><th style="${thS}">Nota média</th></tr></thead>
     <tbody>${sqStats.map((x,i)=>`<tr style="${i%2?'background:#f7f7f7':''}"><td style="${tdS};text-align:left;font-weight:700">${_cEsc(SQUADS[x.sq]||x.sq)}</td><td style="${tdS}">${x.st.gamesConv}</td><td style="${tdS}">${x.st.gamesPlayed}</td><td style="${tdS}">${x.st.minutes}</td><td style="${tdS}">${x.st.goals}</td><td style="${tdS}">${x.st.assists}</td><td style="${tdS}">${x.st.yellows}</td><td style="${tdS}">${x.st.reds}</td><td style="${tdS}">${x.st.avgRating??'—'}</td></tr>`).join('')}
@@ -6422,14 +6422,15 @@ function exportPlayerPDF(){
     :`<p style="font-size:11px;color:#999">Sem jogos oficiais registados nesta época.</p>`;
   const rows=(p.career||[]);
   const tot=rows.reduce((t,r)=>({g:t.g+(r.games||0),go:t.go+(r.goals||0),as:t.as+(r.assists||0)}),{g:0,go:0,as:0});
-  const th='padding:6px 8px;font-size:10px;text-align:left;font-weight:700';
+  const th='padding:5px 8px;font-size:10px;text-align:left;font-weight:700';
   let prev='';
-  const careerHtml=rows.length?`<table style="width:100%;border-collapse:collapse;font-size:11px">
-    <thead><tr style="background:#1a3d6e;color:#fff"><th style="${th};width:70px">Época</th><th style="${th}">Equipa</th><th style="${th}">Escalão</th><th style="${th};text-align:center;width:40px">J</th><th style="${th};text-align:center;width:40px">G</th><th style="${th};text-align:center;width:40px">A</th></tr></thead>
-    <tbody>${rows.map((r,i)=>{const show=r.season!==prev; prev=r.season; return `<tr style="${i%2?'background:#f7f7f7':''}"><td style="padding:5px 8px;border-bottom:1px solid #eee;font-weight:700;color:#1a3d6e">${show?_cEsc(r.season):''}</td><td style="padding:5px 8px;border-bottom:1px solid #eee;font-weight:600">${_cEsc(r.team)}</td><td style="padding:5px 8px;border-bottom:1px solid #eee;color:#555">${_cEsc(r.category)}</td><td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:center">${r.games??'-'}</td><td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:center">${r.goals??'-'}</td><td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:center">${r.assists??'-'}</td></tr>`;}).join('')}
-    <tr style="background:#f0f4ff;font-weight:800"><td colspan="3" style="padding:6px 8px">Total</td><td style="padding:6px 8px;text-align:center">${tot.g}</td><td style="padding:6px 8px;text-align:center">${tot.go}</td><td style="padding:6px 8px;text-align:center">${tot.as}</td></tr></tbody></table>`
+  const careerHtml=rows.length?`<table style="width:100%;border-collapse:collapse;font-size:10.5px;table-layout:fixed">
+    <colgroup><col style="width:11%"><col style="width:33%"><col style="width:36%"><col style="width:6.7%"><col style="width:6.7%"><col style="width:6.6%"></colgroup>
+    <thead><tr style="background:#1a3d6e;color:#fff"><th style="${th}">Época</th><th style="${th}">Equipa</th><th style="${th}">Escalão</th><th style="${th};text-align:center">J</th><th style="${th};text-align:center">G</th><th style="${th};text-align:center">A</th></tr></thead>
+    <tbody>${rows.map((r,i)=>{const show=r.season!==prev; prev=r.season; return `<tr style="page-break-inside:avoid;${i%2?'background:#f7f7f7':''}"><td style="padding:3px 8px;border-bottom:1px solid #eee;font-weight:700;color:#1a3d6e">${show?_cEsc(r.season):''}</td><td style="padding:3px 8px;border-bottom:1px solid #eee;font-weight:600">${_cEsc(r.team)}</td><td style="padding:3px 8px;border-bottom:1px solid #eee;color:#555">${_cEsc(r.category)}</td><td style="padding:3px 8px;border-bottom:1px solid #eee;text-align:center">${r.games??'-'}</td><td style="padding:3px 8px;border-bottom:1px solid #eee;text-align:center">${r.goals??'-'}</td><td style="padding:3px 8px;border-bottom:1px solid #eee;text-align:center">${r.assists??'-'}</td></tr>`;}).join('')}
+    <tr style="background:#f0f4ff;font-weight:800"><td colspan="3" style="padding:4px 8px">Total</td><td style="padding:4px 8px;text-align:center">${tot.g}</td><td style="padding:4px 8px;text-align:center">${tot.go}</td><td style="padding:4px 8px;text-align:center">${tot.as}</td></tr></tbody></table>`
     :`<p style="font-size:11px;color:#999">Sem histórico de carreira registado.</p>`;
-  const h2='font-size:12px;font-weight:800;color:#1a3d6e;text-transform:uppercase;letter-spacing:.5px;margin:18px 0 8px;padding-bottom:4px;border-bottom:2px solid #1a3d6e';
+  const h2='font-size:12px;font-weight:800;color:#1a3d6e;text-transform:uppercase;letter-spacing:.5px;margin:12px 0 5px;padding-bottom:3px;border-bottom:2px solid #1a3d6e';
   const dateStr=new Date().toLocaleDateString('pt-PT');
   // Plano de monitorização (só se houver itens)
   const mon=(p.monitoring||[]);
@@ -6437,14 +6438,14 @@ function exportPlayerPDF(){
   const monitHtml=mon.length?`<div style="${h2}">Plano de Monitorização</div>
     <table style="width:100%;border-collapse:collapse;font-size:11px">
       <thead><tr style="background:#1a3d6e;color:#fff"><th style="${thM};width:110px">Área</th><th style="${thM};width:100px">Responsável</th><th style="${thM};width:80px">Frequência</th><th style="${thM}">Acompanhamento</th></tr></thead>
-      <tbody>${mon.map((it,i)=>`<tr style="${i%2?'background:#f7f7f7':''}"><td style="padding:6px 8px;border-bottom:1px solid #eee;font-weight:700;color:#1a3d6e;vertical-align:top">${_cEsc(it.area)}</td><td style="padding:6px 8px;border-bottom:1px solid #eee;vertical-align:top">${_cEsc(it.responsible)||'—'}</td><td style="padding:6px 8px;border-bottom:1px solid #eee;vertical-align:top">${_cEsc(it.frequency)||'—'}</td><td style="padding:6px 8px;border-bottom:1px solid #eee;white-space:pre-wrap;vertical-align:top">${_cEsc(it.notes)||'—'}</td></tr>`).join('')}</tbody></table>`:'';
+      <tbody>${mon.map((it,i)=>`<tr style="${i%2?'background:#f7f7f7':''}"><td style="padding:4px 8px;border-bottom:1px solid #eee;font-weight:700;color:#1a3d6e;vertical-align:top">${_cEsc(it.area)}</td><td style="padding:4px 8px;border-bottom:1px solid #eee;vertical-align:top">${_cEsc(it.responsible)||'—'}</td><td style="padding:4px 8px;border-bottom:1px solid #eee;vertical-align:top">${_cEsc(it.frequency)||'—'}</td><td style="padding:4px 8px;border-bottom:1px solid #eee;white-space:pre-wrap;vertical-align:top">${_cEsc(it.notes)||'—'}</td></tr>`).join('')}</tbody></table>`:'';
   // Observações: texto guardado ou caixa em branco para escrever
   const obsHtml=(p.pdfObservations||'').trim()
-    ?`<div style="border:1px solid #ddd;border-radius:6px;padding:10px 12px;font-size:11px;line-height:1.5;white-space:pre-wrap">${_cEsc(p.pdfObservations)}</div>`
-    :`<div style="border:1px solid #ccc;border-radius:6px;height:110px"></div>`;
+    ?`<div style="border:1px solid #ddd;border-radius:6px;padding:8px 10px;font-size:10.5px;line-height:1.4;white-space:pre-wrap;page-break-inside:avoid">${_cEsc(p.pdfObservations)}</div>`
+    :`<div style="border:1px solid #ccc;border-radius:6px;height:85px;page-break-inside:avoid"></div>`;
   const html=`<style>*{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif}body{color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style>
-  <div style="padding:20px 18px">
-    <div style="display:flex;align-items:center;gap:14px;padding-bottom:12px;border-bottom:3px solid #1a3d6e">
+  <div style="padding:10px 14px">
+    <div style="display:flex;align-items:center;gap:14px;padding-bottom:8px;border-bottom:3px solid #1a3d6e">
       <img src="https://radiogeice.com/wp-content/uploads/2022/08/SC_VIANENSE.png" style="width:48px;height:48px;object-fit:contain" onerror="this.style.display='none'">
       <div style="flex:1"><div style="font-size:10px;color:#888;text-transform:uppercase;letter-spacing:.8px">SC Vianense SAD · Ficha de Jogador</div>
         <div style="font-size:20px;font-weight:800;color:#1a3d6e">${_cEsc(p.name||dn(p))}</div>
@@ -6452,7 +6453,7 @@ function exportPlayerPDF(){
       ${p.photoUrl?`<img src="${_cEsc(p.photoUrl)}" crossorigin="anonymous" style="width:64px;height:64px;object-fit:cover;border-radius:8px" onerror="this.style.display='none'">`:''}
     </div>
     <div style="${h2}">Informação Básica</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 16px">${infoHtml}</div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:0 14px">${infoHtml}</div>
     <div style="${h2}">Estatísticas da Época Atual (2026/27) · Jogos Oficiais</div>
     ${statsHtml}
     <div style="${h2}">Histórico de Carreira</div>
@@ -6460,7 +6461,7 @@ function exportPlayerPDF(){
     ${monitHtml}
     <div style="${h2}">Observações</div>
     ${obsHtml}
-    <div style="margin-top:18px;padding-top:8px;border-top:1px solid #eee;text-align:center;font-size:9px;color:#bbb">SC Vianense SAD · ${dateStr}</div>
+    <div style="margin-top:10px;padding-top:6px;border-top:1px solid #eee;text-align:center;font-size:9px;color:#bbb">SC Vianense SAD · ${dateStr}</div>
   </div>`;
   _pdfDownload(html,`Ficha_${(p.name||dn(p)).replace(/\s+/g,'-')}.pdf`,'portrait');
 }
