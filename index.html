@@ -11368,12 +11368,12 @@ function renderLiveGeralTab(ev){
           </div>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <button class="lv-btn" data-lv-type="pen_home" style="background:#1e40af;color:#fff;border-color:#1e40af;min-height:60px;flex-direction:column;gap:4px">
+          <button class="lv-btn" data-lv-type="${isHome?'pen_home':'pen_away'}" style="background:#1e40af;color:#fff;border-color:#1e40af;min-height:60px;flex-direction:column;gap:4px">
             <span style="font-size:20px">⚽</span>
             <span style="font-size:12px;font-weight:700">${teamA}</span>
             <span style="font-size:10px;opacity:.8">Registar penálti</span>
           </button>
-          <button class="lv-btn danger" data-lv-type="pen_away" style="min-height:60px;flex-direction:column;gap:4px">
+          <button class="lv-btn danger" data-lv-type="${isHome?'pen_away':'pen_home'}" style="min-height:60px;flex-direction:column;gap:4px">
             <span style="font-size:20px">⚽</span>
             <span style="font-size:12px;font-weight:700">${teamB}</span>
             <span style="font-size:10px;opacity:.8">Registar penálti</span>
@@ -11847,7 +11847,8 @@ function openLivePicker(type){
     const isHomeTeam=team==='home';
     const ev2=DB.getEvent(liveGameId);
     const isHome2=ev2?.homeAway!=='away';
-    const teamLabel=isHomeTeam?(isHome2?'SCV':(ev2?.opponent||'Adversário')):(isHome2?(ev2?.opponent||'Adversário'):'SCV');
+    // 'home' = nós (SCV), 'away' = adversário — independente de jogar em casa ou fora
+    const teamLabel=isHomeTeam?'SCV':(ev2?.opponent||'Adversário');
     livePending={type:'penalty_shootout',step:'pen-result',data:{...baseData,_period:'pen',team,minute:120}};
 
     const mo=document.getElementById('mo-live');
@@ -14889,6 +14890,10 @@ function renderGamePos(ev,sqPlayers,conv,mr){
   const evs=(mr.events||[]).sort((a,b)=>a.minute-b.minute);
   const goals=evs.filter(e=>e.type==='goal').length;
   const goalsConceded=evs.filter(e=>e.type==='goal_conceded').length;
+  const gpEvs=evs.filter(e=>e.type==='penalty_shootout');
+  const gpUs=gpEvs.filter(e=>e.team==='home'&&e.result==='goal').length;
+  const gpOpp=gpEvs.filter(e=>e.team==='away'&&e.result==='goal').length;
+  const gpLine=gpEvs.length?`<div style="font-size:13px;font-weight:700;color:#991b1b;margin-top:8px">Grandes Penalidades: ${ev.homeAway==='away'?`${gpOpp} — ${gpUs}`:`${gpUs} — ${gpOpp}`}</div>`:'';
   function pName(id){ const p=DB.getPlayer(id); return p?dn(p):'—'; }
   function fmtEvMin(m){ const n=m||0; return n>90?`90+${n-90}'`:`${n}'`; }
   const iStyle='width:100%;padding:7px 8px;border:1.5px solid var(--border);border-radius:6px;font-size:13px;outline:none;font-family:inherit';
@@ -14921,7 +14926,7 @@ function renderGamePos(ev,sqPlayers,conv,mr){
     else if(e.type==='penalty_shootout'){ icon='⚽'; const ps=e.team==='home'?'Nós':'Adv.'; const pr=e.result==='goal'?'✅ Golo':e.result==='saved'?'🧤 Defendido':'❌ Falhou'; desc=`GP ${ps}: ${pr}${e.playerId?` — ${pName(e.playerId)}`:''}` }
     else if(e.type==='penalty_in_play'){ icon='⚽'; const pr=e.result==='goal'?'✅ Golo':e.result==='saved'?'🧤 Defendido':e.result==='missed'?'❌ Falhou':'—'; desc=`Grande Penalidade${e.takerId?' — '+pName(e.takerId):''}${e.fouledId?' <span style="color:var(--muted);font-size:11px">sof. '+pName(e.fouledId)+'</span>':''} ${pr}`; }
     if(!icon) return '';
-    return `<div class="mev"><span class="mev-min">${fmtEvMin(e.minute)}</span><span class="mev-icon">${icon}</span><span class="mev-desc">${desc}</span><button style="padding:2px 7px;background:#fde8e8;color:#b02020;border:none;border-radius:4px;cursor:pointer;font-size:11px;flex-shrink:0" data-del-me="${e.id}">✕</button></div>`;
+    return `<div class="mev"><span class="mev-min">${e.type==='penalty_shootout'?'GP':(e.period==='et1'?'P1 ':e.period==='et2'?'P2 ':'')+fmtEvMin(e.minute)}</span><span class="mev-icon">${icon}</span><span class="mev-desc">${desc}</span><button style="padding:2px 7px;background:#fde8e8;color:#b02020;border:none;border-radius:4px;cursor:pointer;font-size:11px;flex-shrink:0" data-del-me="${e.id}">✕</button></div>`;
   }).join('');
   // Ratings: titulares por posição → suplentes utilizados por posição; fallback a todos os convocados
   const subsIn=(mr.events||[]).filter(e=>(e.type==='sub'||e.type==='medical')&&e.playerInId).map(e=>e.playerInId);
@@ -14946,6 +14951,7 @@ function renderGamePos(ev,sqPlayers,conv,mr){
         ${ev.homeAway==='away'
           ?`<div style="font-size:11px;color:var(--muted);margin-bottom:4px">${ev.opponent||'Adversário'}</div><div style="font-size:44px;font-weight:800;letter-spacing:10px;color:var(--green);line-height:1">${goalsConceded} — ${goals}</div><div style="font-size:11px;color:var(--muted);margin-top:4px">SC Vianense SAD</div>`
           :`<div style="font-size:11px;color:var(--muted);margin-bottom:4px">SC Vianense SAD</div><div style="font-size:44px;font-weight:800;letter-spacing:10px;color:var(--green);line-height:1">${goals} — ${goalsConceded}</div><div style="font-size:11px;color:var(--muted);margin-top:4px">${ev.opponent||'Adversário'}</div>`}
+        ${gpLine}
       </div>
       <div class="card" style="margin-bottom:18px">
         <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border)">Esquema Tático</h3>
@@ -15027,6 +15033,7 @@ function renderGamePos(ev,sqPlayers,conv,mr){
           <div style="background:#f5f8ff;border-radius:8px;padding:13px;margin-bottom:16px">
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
               <div style="flex:0 0 72px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Minuto</label><input type="number" id="me-min" min="0" max="200" placeholder="45" style="${iStyle}"></div>
+              ${getGameType(ev)==='cup'?`<div style="flex:0 0 140px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Período</label><select id="me-period" style="${iStyle};cursor:pointer"><option value="">Tempo regulamentar</option><option value="et1">Prolongamento 1</option><option value="et2">Prolongamento 2</option></select></div>`:''}
               <div style="flex:1;min-width:140px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Tipo</label>
                 <select id="me-type" style="${iStyle};cursor:pointer">
                   <optgroup label="— Nós —">
@@ -15055,6 +15062,9 @@ function renderGamePos(ev,sqPlayers,conv,mr){
                     <option value="offside_for">⛳ Fora de Jogo (Adv.)</option>
                     <option value="chance_against">⚠️ Oportunidade Clara (Adv.)</option>
                   </optgroup>
+                  ${getGameType(ev)==='cup'?`<optgroup label="— Desempate —">
+                    <option value="penalty_shootout">⚽ Grandes Penalidades (desempate)</option>
+                  </optgroup>`:''}
                 </select>
               </div>
               <div id="me-extra" style="display:flex;gap:8px;flex:2;min-width:200px;flex-wrap:wrap;align-items:flex-end"></div>
@@ -15147,16 +15157,28 @@ function renderGamePos(ev,sqPlayers,conv,mr){
     else if(['shot_on','shot_off','foul_committed','foul_suffered','ball_won','ball_lost','offside_against'].includes(t))
       meExtra.innerHTML=`<div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Jogador (opc.)</label><select id="me-p1" ${sel}>${pOpt(convocados,'Nenhum')}</select></div>`;
     else if(t==='penalty_in_play') meExtra.innerHTML=`<div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Sofreu (opc.)</label><select id="me-fouled" ${sel}>${pOpt(convocados,'Nenhum')}</select></div><div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Batedor (opc.)</label><select id="me-taker" ${sel}>${pOpt(convocados,'Nenhum')}</select></div><div style="flex:1;min-width:110px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Resultado</label><select id="me-pen-result" ${sel}><option value="goal">✅ Golo</option><option value="missed">❌ Falhou</option><option value="saved">🧤 Defendido</option></select></div>`;
+    else if(t==='penalty_shootout') meExtra.innerHTML=`<div style="flex:1;min-width:110px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Equipa</label><select id="me-gp-team" ${sel}><option value="home">Nós</option><option value="away">Adversário</option></select></div><div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Batedor (nós, opc.)</label><select id="me-p1" ${sel}>${pOpt(convocados,'Nenhum')}</select></div><div style="flex:1;min-width:110px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Resultado</label><select id="me-pen-result" ${sel}><option value="goal">✅ Golo</option><option value="missed">❌ Falhou</option><option value="saved">🧤 Defendido</option></select></div>`;
     else meExtra.innerHTML='';
+    // Penáltis de desempate não têm minuto
+    const minEl=document.getElementById('me-min');
+    if(minEl){ minEl.disabled=(t==='penalty_shootout'); minEl.placeholder=(t==='penalty_shootout')?'GP':'45'; if(t==='penalty_shootout') minEl.value=''; }
+    const perEl=document.getElementById('me-period');
+    if(perEl){ perEl.disabled=(t==='penalty_shootout'); if(t==='penalty_shootout') perEl.value=''; }
   }
   updExtra(); meType.addEventListener('change',updExtra);
 
   document.getElementById('btn-add-me').addEventListener('click',()=>{
-    const min=parseInt(document.getElementById('me-min').value);
-    if(isNaN(min)||min<0){ toast('❌ Minuto inválido'); return; }
     const t=meType.value;
+    const isGP=(t==='penalty_shootout');
+    const min=isGP?120:parseInt(document.getElementById('me-min').value);
+    if(!isGP&&(isNaN(min)||min<0)){ toast('❌ Minuto inválido'); return; }
     const ne={id:uid(),minute:min,type:t};
-    if(t==='goal'){
+    if(isGP){
+      ne.period='pen';
+      ne.team=document.getElementById('me-gp-team')?.value||'home';
+      ne.result=document.getElementById('me-pen-result')?.value||'goal';
+      const gpP=document.getElementById('me-p1')?.value; if(gpP&&ne.team==='home') ne.playerId=gpP;
+    } else if(t==='goal'){
       const p1=document.getElementById('me-p1')?.value; if(!p1){ toast('❌ Seleciona o marcador'); return; }
       ne.playerId=p1; const p2=document.getElementById('me-p2')?.value; if(p2)ne.assistId=p2;
     } else if(t==='own_goal'){
@@ -15183,16 +15205,20 @@ function renderGamePos(ev,sqPlayers,conv,mr){
       ne.result=document.getElementById('me-pen-result')?.value||'goal';
     }
     // Tipos sem campos extra: goal_conceded, corner_for/against, offside_for, chance_for/against, opp_shot_on/off
+    // Jogos de taça: período do prolongamento (se escolhido)
+    const perSel=document.getElementById('me-period')?.value;
+    if(perSel&&!isGP) ne.period=perSel;
+    const perProp=ne.period?{period:ne.period}:{};
     const curMr=JSON.parse(JSON.stringify(DB.getEvent(gameEventId).matchReport||{events:[]}));
     curMr.events.push(ne);
     // Grande penalidade com golo → gera evento goal com fromPenalty:true
     if(t==='penalty_in_play'&&ne.result==='goal'){
-      curMr.events.push({id:uid(),minute:ne.minute,type:'goal',playerId:ne.takerId||null,fromPenalty:true,penaltyId:ne.id});
+      curMr.events.push({id:uid(),minute:ne.minute,...perProp,type:'goal',playerId:ne.takerId||null,fromPenalty:true,penaltyId:ne.id});
     }
     // Grande penalidade: convertido/defendido → remate enquadrado; falhado → remate fora
     if(t==='penalty_in_play'){
       const shotType=ne.result==='missed'?'shot_off':'shot_on';
-      curMr.events.push({id:uid(),minute:ne.minute,type:shotType,playerId:ne.takerId||null,fromPenalty:true,penaltyId:ne.id});
+      curMr.events.push({id:uid(),minute:ne.minute,...perProp,type:shotType,playerId:ne.takerId||null,fromPenalty:true,penaltyId:ne.id});
     }
     DB.updateEvent(gameEventId,{matchReport:curMr}); renderGame();
     // Após registar lesão, oferecer criação de registo clínico
