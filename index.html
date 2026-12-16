@@ -12588,7 +12588,7 @@ function getMatchMinute(clock){
   if(clock.phase==='et1'&&clock.et1Start)
     return 90+Math.floor((now-new Date(clock.et1Start).getTime())/60000)+1;
   if(clock.phase==='eht'&&clock.et1End)
-    return Math.max(105,90+Math.floor((new Date(clock.et1End)-new Date(clock.et1Start)).getTime()/60000)+1);
+    return Math.max(105,90+Math.floor((new Date(clock.et1End).getTime()-new Date(clock.et1Start).getTime())/60000)+1);
   if(clock.phase==='et2'&&clock.et2Start)
     return 105+Math.floor((now-new Date(clock.et2Start).getTime())/60000)+1;
   if(clock.phase==='finished'&&clock.half2Start&&clock.half2End)
