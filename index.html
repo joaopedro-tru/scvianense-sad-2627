@@ -13117,6 +13117,16 @@ function renderGameAdjunto(ev, sqPlayers, conv, mr){
 
 
 
+// Redesenha o jogo mantendo a posição do scroll e as secções <details> abertas/fechadas
+function renderGameKeep(){
+  const sy=window.scrollY;
+  const open=[...document.querySelectorAll('#gm-tab-content details')].map(d=>d.open);
+  renderGame();
+  document.querySelectorAll('#gm-tab-content details').forEach((d,i)=>{ if(i<open.length) d.open=open[i]; });
+  window.scrollTo(0,sy);
+  requestAnimationFrame(()=>window.scrollTo(0,sy));
+}
+
 function renderGamePre(ev,sqPlayers,conv){
   const convCount=Object.values(conv.players||{}).filter(v=>!!v).length;
   const isAway=ev.homeAway==='away';
@@ -13348,7 +13358,7 @@ function renderGamePre(ev,sqPlayers,conv){
     c.players=c.players||{};
     if(c.players[pid]){ delete c.players[pid]; if(c.traveling) delete c.traveling[pid]; }
     else c.players[pid]=true;
-    DB.updateEvent(gameEventId,{convocatoria:c}); renderGame();
+    DB.updateEvent(gameEventId,{convocatoria:c}); renderGameKeep();
   }));
   // Botão lesionado bloqueado — sugerir editar lesão
   document.querySelectorAll('[data-inj-pid]').forEach(btn=>btn.addEventListener('click',()=>{
@@ -13367,7 +13377,7 @@ function renderGamePre(ev,sqPlayers,conv){
     if(!c.players[pid]) return;
     c.traveling=c.traveling||{};
     if(c.traveling[pid]) delete c.traveling[pid]; else c.traveling[pid]=true;
-    DB.updateEvent(gameEventId,{convocatoria:c}); renderGame();
+    DB.updateEvent(gameEventId,{convocatoria:c}); renderGameKeep();
   }));
   document.getElementById('btn-conv-all').addEventListener('click',()=>{
     const c=JSON.parse(JSON.stringify(DB.getEvent(gameEventId).convocatoria||{}));
@@ -13376,7 +13386,7 @@ function renderGamePre(ev,sqPlayers,conv){
     const allConved=available.every(p=>!!c.players[p.id]);
     if(allConved){ available.forEach(p=>delete c.players[p.id]); }
     else { available.forEach(p=>{ c.players[p.id]=true; }); }
-    DB.updateEvent(gameEventId,{convocatoria:c}); renderGame();
+    DB.updateEvent(gameEventId,{convocatoria:c}); renderGameKeep();
   });
   document.getElementById('btn-save-conv').addEventListener('click',()=>{
     const c=JSON.parse(JSON.stringify(DB.getEvent(gameEventId).convocatoria||{}));
