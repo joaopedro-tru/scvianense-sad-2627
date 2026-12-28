@@ -14519,6 +14519,15 @@ async function _loadFPFData(matchId){
     const html=await r.text();
     const data=_parseFPFHtml(html);
     container.innerHTML=_renderFPFData(data,matchId);
+    // Painel de importação para o Registo (só para quem pode editar)
+    _fpfImp=null;
+    const evNow=DB.getEvent(gameEventId);
+    if(evNow&&(isAdmin()||isStaff()||currentUser()?.role==='coach')){
+      const built=_fpfBuildImportItems(data,evNow);
+      _fpfImp={items:built.items,skipped:built.skipped,replace:{goals:false,cards:false,subs:false},open:true};
+      container.insertAdjacentHTML('afterbegin','<div id="fpf-import-card"></div>');
+      _fpfRenderImport();
+    }
   }catch(e){
     const fpfLink=`https://resultados.fpf.pt/Match/GetMatchInformation?matchId=${matchId}`;
     container.innerHTML=`<div style="padding:12px;background:#fde8e8;border-radius:8px;font-size:13px;color:#b02020;line-height:1.6">
@@ -14527,6 +14536,179 @@ async function _loadFPFData(matchId){
       <a href="${fpfLink}" target="_blank" rel="noopener" style="color:#1a56db;font-size:12px">↗ Ver directamente na FPF</a>
     </div>`;
   }
+}
+
+// ── IMPORTAR EVENTOS DA FPF PARA O REGISTO ────────────────────────────────────
+// Só toca em golos, cartões e substituições. Remates, perdas de bola, etc. nunca são apagados.
+let _fpfImp=null;
+const _FPF_GROUPS=[['goals','⚽ Golos','golo','golos'],['cards','🟨 Cartões','cartão','cartões'],['subs','🔄 Substituições','substituição','substituições']];
+
+function _fpfMinute(s){
+  const str=String(s||''); const nums=str.match(/\d+/g)||[];
+  if(!nums.length) return 0;
+  let m=parseInt(nums[0],10);
+  if(str.includes('+')&&nums[1]) m+=parseInt(nums[1],10);
+  return m;
+}
+
+function _fpfExistingCounts(mr){
+  const evs=mr.events||[];
+  return {
+    goals:evs.filter(e=>e.type==='goal'||e.type==='goal_conceded').length,
+    cards:evs.filter(e=>e.type==='yellow'||e.type==='yellow2'||e.type==='red').length,
+    subs:evs.filter(e=>e.type==='sub').length
+  };
+}
+
+function _fpfDeleteGroup(curMr,group){
+  const types={goals:['goal','goal_conceded'],cards:['yellow','yellow2','red'],subs:['sub']}[group];
+  const del=new Set((curMr.events||[]).filter(e=>types.includes(e.type)).map(e=>e.id));
+  // Remates sombra criados automaticamente por um golo (goalId) saem com o golo; tudo o resto fica
+  curMr.events=(curMr.events||[]).filter(e=>!del.has(e.id)&&!(e.goalId&&del.has(e.goalId)));
+}
+
+function _fpfBuildImportItems(d,ev){
+  let ourSide=ev.homeAway==='away'?'away':'home';
+  const hm=_fpfNameMatch(ev.opponent||'',d.homeTeamName||''), am=_fpfNameMatch(ev.opponent||'',d.awayTeamName||'');
+  if(hm&&!am) ourSide='away'; else if(am&&!hm) ourSide='home';
+  const sideList=s=>s==='home'?[...d.homeXI,...d.homeBench]:[...d.awayXI,...d.awayBench];
+  const ourL=sideList(ourSide), oppL=sideList(ourSide==='home'?'away':'home');
+  const inL=(L,n)=>L.some(p=>_fpfNameMatch(p.name,n));
+  const conv=ev.convocatoria?.players||{};
+  const all=DB.players();
+  function resolve(n){
+    if(!n) return '';
+    const byConv=all.filter(p=>conv[p.id]&&_fpfNameMatch(p.name,n));
+    const cands=byConv.length?byConv:all.filter(p=>_fpfNameMatch(p.name,n));
+    const exact=cands.filter(p=>_fpfNorm(p.name)===_fpfNorm(n)||(p.alcunha&&_fpfNorm(p.alcunha)===_fpfNorm(n)));
+    if(exact.length===1) return exact[0].id;
+    if(cands.length===1) return cands[0].id;
+    return '';
+  }
+  const items=[]; let skipped=0;
+  d.events.forEach(e=>{
+    const minute=_fpfMinute(e.minute);
+    const n0=e.names?.[0]||'', n1=e.names?.[1]||'';
+    if(e.label==='Golo'){
+      if(e.side===ourSide) items.push({group:'goals',kind:'goal',minute,name:n0,pid:resolve(n0)});
+      else items.push({group:'goals',kind:'conceded',minute,name:n0});
+    } else if(e.label==='Golo (AG)'){
+      const iO=inL(ourL,n0), iP=inL(oppL,n0);
+      let forUs;
+      if(iP&&!iO) forUs=true; else if(iO&&!iP) forUs=false; else forUs=(e.side===ourSide);
+      items.push({group:'goals',kind:forUs?'og_for':'og_against',minute,name:n0});
+    } else if(e.label==='Cartão Amarelo'||e.label==='Cartão Vermelho'||e.label==='2.º Amarelo'){
+      const iO=inL(ourL,n0), iP=inL(oppL,n0);
+      const pid=resolve(n0);
+      if((iO&&!iP)||(iO&&iP&&pid)){
+        const kind=e.label==='Cartão Amarelo'?'yellow':e.label==='Cartão Vermelho'?'red':'yellow2';
+        items.push({group:'cards',kind,minute,name:n0,pid});
+      } else skipped++;
+    } else if(e.label==='Substituição'&&e.names.length>=2){
+      const score=(inL(ourL,n0)?1:0)+(inL(ourL,n1)?1:0)-(inL(oppL,n0)?1:0)-(inL(oppL,n1)?1:0);
+      if(score>0) items.push({group:'subs',kind:'sub',minute,nameIn:n0,nameOut:n1,pidIn:resolve(n0),pidOut:resolve(n1)});
+      else skipped++;
+    }
+  });
+  items.forEach(it=>{ it.include=_fpfItemReady(it); });
+  items.sort((a,b)=>a.minute-b.minute);
+  return {items,skipped,ourSide};
+}
+
+function _fpfItemReady(it){
+  if(it.kind==='goal'||it.kind==='yellow'||it.kind==='yellow2'||it.kind==='red') return !!it.pid;
+  if(it.kind==='sub') return !!(it.pidIn&&it.pidOut&&it.pidIn!==it.pidOut);
+  return true;
+}
+
+function _fpfRenderImport(){
+  const host=document.getElementById('fpf-import-card'); if(!host||!_fpfImp) return;
+  const ev=DB.getEvent(gameEventId); if(!ev){ host.innerHTML=''; return; }
+  const S=_fpfImp; const ex=_fpfExistingCounts(ev.matchReport||{});
+  const conv=ev.convocatoria?.players||{};
+  const used=new Set(); S.items.forEach(it=>[it.pid,it.pidIn,it.pidOut].forEach(x=>x&&used.add(x)));
+  const pool=sortByPos(DB.players().filter(p=>conv[p.id]||used.has(p.id)));
+  const opts=sel=>`<option value="">— escolher —</option>`+pool.map(p=>`<option value="${p.id}"${p.id===sel?' selected':''}>${p.number?'#'+p.number+' ':''}${_cEsc(dn(p))}</option>`).join('');
+  const selSt='font-size:12px;padding:3px 5px;border:1px solid var(--border);border-radius:5px;background:var(--bg);color:var(--text);font-family:inherit;max-width:170px';
+  let totalReady=0;
+  const sections=_FPF_GROUPS.map(([g,title,sing,plur])=>{
+    const its=S.items.map((it,i)=>({it,i})).filter(x=>x.it.group===g);
+    if(!its.length) return '';
+    const blocked=ex[g]>0&&!S.replace[g];
+    const warn=ex[g]>0?`<div style="background:#fff8e1;border:1px solid #f5d98a;border-radius:8px;padding:8px 10px;font-size:12px;margin:6px 0">
+        ⚠️ Já existem <strong>${ex[g]}</strong> ${ex[g]===1?sing:plur} no registo.
+        <label style="display:flex;gap:6px;align-items:center;margin-top:5px;cursor:pointer"><input type="checkbox" data-fpfimp-replace="${g}"${S.replace[g]?' checked':''}> Apagar estes ${plur} e substituir pelos da FPF <span style="color:var(--muted)">(remates, perdas de bola e outros eventos não são alterados)</span></label>
+      </div>`:'';
+    const rows=its.map(({it,i})=>{
+      const ready=_fpfItemReady(it);
+      if(!blocked&&it.include&&ready) totalReady++;
+      let body='';
+      if(it.kind==='goal') body=`⚽ Golo — <select data-fpfimp-sel="${i}:pid" style="${selSt}">${opts(it.pid)}</select> <span style="color:var(--muted);font-size:11px">FPF: ${_cEsc(it.name)}</span>`;
+      else if(it.kind==='conceded') body=`🥅 Golo sofrido <span style="color:var(--muted);font-size:11px">${_cEsc(it.name)}</span>`;
+      else if(it.kind==='og_for') body=`🔄 Autogolo do adversário <span style="color:var(--muted);font-size:11px">${_cEsc(it.name)}</span>`;
+      else if(it.kind==='og_against') body=`🥅 Autogolo nosso (conta como sofrido) <span style="color:var(--muted);font-size:11px">${_cEsc(it.name)}</span>`;
+      else if(it.kind==='sub') body=`🔄 Entra <select data-fpfimp-sel="${i}:pidIn" style="${selSt}">${opts(it.pidIn)}</select> Sai <select data-fpfimp-sel="${i}:pidOut" style="${selSt}">${opts(it.pidOut)}</select> <span style="color:var(--muted);font-size:11px">FPF: ${_cEsc(it.nameIn)} ↔ ${_cEsc(it.nameOut)}</span>`;
+      else { const ic=it.kind==='yellow'?'🟨 Amarelo':it.kind==='red'?'🟥 Vermelho':'🟨🟥 Duplo Amarelo'; body=`${ic} — <select data-fpfimp-sel="${i}:pid" style="${selSt}">${opts(it.pid)}</select> <span style="color:var(--muted);font-size:11px">FPF: ${_cEsc(it.name)}</span>`; }
+      return `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);${blocked?'opacity:.45;pointer-events:none':''}">
+        <input type="checkbox" data-fpfimp-inc="${i}"${it.include&&ready?' checked':''}${ready?'':' disabled'}>
+        <span style="font-size:11px;font-weight:700;background:var(--bg-2,#f5f7fa);border-radius:5px;padding:2px 7px;min-width:38px;text-align:center">${it.minute>90?`90+${it.minute-90}`:it.minute}'</span>
+        <div style="flex:1;font-size:12.5px;line-height:1.6">${body}${ready?'':' <span style="color:#b02020;font-size:11px">⚠️ escolhe o jogador</span>'}</div>
+      </div>`;
+    }).join('');
+    return `<div style="margin-top:12px"><div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px">${title} (${its.length})</div>${warn}${rows}</div>`;
+  }).join('');
+  host.innerHTML=`<div class="card" style="margin-bottom:10px;border:2px solid #7c3aed">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+      <div style="font-size:12px;font-weight:700;color:#7c3aed;text-transform:uppercase;letter-spacing:.5px">📥 Importar para o Registo</div>
+      <button class="btn btn-sm" id="fpfimp-toggle" style="font-size:11px">${S.open?'Esconder':'Mostrar'}</button>
+    </div>
+    <div style="display:${S.open?'block':'none'}">
+      <p style="font-size:12px;color:var(--muted);margin:6px 0 0">Importa golos, cartões e substituições <strong>da nossa equipa</strong> (e os golos sofridos). Só é possível importar cada tipo se ainda não houver desse tipo no registo. Revê os jogadores antes de importar.${S.skipped?` ${S.skipped} evento${S.skipped!==1?'s':''} do adversário ignorado${S.skipped!==1?'s':''}.`:''}</p>
+      ${sections||'<p style="font-size:12px;color:var(--muted);margin-top:10px">A FPF não tem golos, cartões ou substituições para importar.</p>'}
+      ${sections?`<button class="btn btn-p" id="fpfimp-go" style="width:100%;margin-top:14px"${totalReady?'':' disabled'}>📥 Importar ${totalReady} evento${totalReady!==1?'s':''}</button>`:''}
+    </div>
+  </div>`;
+  document.getElementById('fpfimp-toggle')?.addEventListener('click',()=>{ S.open=!S.open; _fpfRenderImport(); });
+  host.querySelectorAll('[data-fpfimp-replace]').forEach(cb=>cb.addEventListener('change',()=>{ S.replace[cb.dataset.fpfimpReplace]=cb.checked; _fpfRenderImport(); }));
+  host.querySelectorAll('[data-fpfimp-sel]').forEach(sel=>sel.addEventListener('change',()=>{
+    const [i,f]=sel.dataset.fpfimpSel.split(':'); const it=S.items[+i]; it[f]=sel.value;
+    it.include=_fpfItemReady(it); _fpfRenderImport();
+  }));
+  host.querySelectorAll('[data-fpfimp-inc]').forEach(cb=>cb.addEventListener('change',()=>{ S.items[+cb.dataset.fpfimpInc].include=cb.checked; _fpfRenderImport(); }));
+  document.getElementById('fpfimp-go')?.addEventListener('click',_fpfDoImport);
+}
+
+function _fpfDoImport(){
+  const S=_fpfImp; if(!S) return;
+  const evObj=DB.getEvent(gameEventId); if(!evObj) return;
+  const curMr=JSON.parse(JSON.stringify(evObj.matchReport||{events:[]}));
+  curMr.events=curMr.events||[];
+  const ex=_fpfExistingCounts(curMr);
+  // Só importa os tipos vazios — ou os que o utilizador pediu para substituir
+  const allowed={};
+  _FPF_GROUPS.forEach(([g])=>{ allowed[g]=ex[g]===0||S.replace[g]; });
+  const toAdd=S.items.filter(it=>allowed[it.group]&&it.include&&_fpfItemReady(it));
+  if(!toAdd.length){ toast('⚠️ Nada para importar.'); return; }
+  const toReplace=_FPF_GROUPS.filter(([g])=>ex[g]>0&&S.replace[g]&&toAdd.some(it=>it.group===g));
+  if(toReplace.length){
+    const txt=toReplace.map(([g,,,plur])=>`${ex[g]} ${plur}`).join(', ');
+    if(!confirm(`Vai apagar do registo: ${txt}, e substituir pelos da FPF.\n\nRemates, perdas de bola e todos os outros eventos NÃO são alterados.\n\nContinuar?`)) return;
+    toReplace.forEach(([g])=>_fpfDeleteGroup(curMr,g));
+  }
+  toAdd.forEach(it=>{
+    const base={id:uid(),minute:it.minute};
+    if(it.kind==='goal') curMr.events.push({...base,type:'goal',playerId:it.pid});
+    else if(it.kind==='conceded') curMr.events.push({...base,type:'goal_conceded'});
+    else if(it.kind==='og_for') curMr.events.push({...base,type:'goal',ownGoal:true,...(it.name?{opponentName:it.name}:{})});
+    else if(it.kind==='og_against') curMr.events.push({...base,type:'goal_conceded',ownGoal:true});
+    else if(it.kind==='yellow') curMr.events.push({...base,type:'yellow',playerId:it.pid});
+    else if(it.kind==='yellow2') curMr.events.push({...base,type:'yellow2',playerId:it.pid});
+    else if(it.kind==='red') curMr.events.push({...base,type:'red',playerId:it.pid,redType:'direct'});
+    else if(it.kind==='sub') curMr.events.push({...base,type:'sub',playerInId:it.pidIn,playerOutId:it.pidOut});
+  });
+  DB.updateEvent(gameEventId,{matchReport:curMr});
+  toast(`✅ ${toAdd.length} evento${toAdd.length!==1?'s':''} importado${toAdd.length!==1?'s':''} para o registo.`);
+  renderGame();
 }
 
 function _parseFPFHtml(html){
@@ -14548,6 +14730,7 @@ function _parseFPFHtml(html){
     'icon-yellow-card':{emoji:'🟨',label:'Cartão Amarelo'},
     'icon-red-card':   {emoji:'🟥',label:'Cartão Vermelho'},
     'icon-yellow-red-card':{emoji:'🟨🟥',label:'2.º Amarelo'},
+    'icon-double-yellow-card':{emoji:'🟨🟥',label:'2.º Amarelo'}, // nome do ícone usado atualmente pela FPF
     'icon-substitution':{emoji:'🔄',label:'Substituição'},
     'icon-penalty':    {emoji:'⚽',label:'Grande Penalidade'},
   };
@@ -15050,6 +15233,7 @@ function renderGamePos(ev,sqPlayers,conv,mr){
                     <option value="goal">⚽ Golo</option>
                     <option value="own_goal">🔄 Autogolo (adv.)</option>
                     <option value="yellow">🟡 Cartão Amarelo</option>
+                    <option value="yellow2">🟡🔴 Duplo Amarelo (expulsão)</option>
                     <option value="red">🔴 Cartão Vermelho</option>
                     <option value="sub">🔄 Substituição</option>
                     <option value="injury">🩺 Lesão</option>
@@ -15160,7 +15344,7 @@ function renderGamePos(ev,sqPlayers,conv,mr){
     const sel=`style="${iStyle};cursor:pointer"`;
     if(t==='goal') meExtra.innerHTML=`<div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Marcador</label><select id="me-p1" ${sel}>${pOpt(convocados,'Jogador...')}</select></div><div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Assistência (opc.)</label><select id="me-p2" ${sel}>${pOpt(convocados,'Nenhuma')}</select></div>`;
     else if(t==='own_goal') meExtra.innerHTML=`<div style="flex:1;min-width:200px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Jogador adversário (opc.)</label><input id="me-opp-name" type="text" placeholder="Nome..." style="${iStyle}"></div>`;
-    else if(t==='yellow') meExtra.innerHTML=`<div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Jogador</label><select id="me-p1" ${sel}>${pOpt(convocados,'Jogador...')}</select></div>`;
+    else if(t==='yellow'||t==='yellow2') meExtra.innerHTML=`<div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Jogador</label><select id="me-p1" ${sel}>${pOpt(convocados,'Jogador...')}</select></div>`;
     else if(t==='red') meExtra.innerHTML=`<div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Jogador</label><select id="me-p1" ${sel}>${pOpt(convocados,'Jogador...')}</select></div><div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Tipo</label><select id="me-red-type" ${sel}><option value="direct">Direto</option><option value="double_yellow">Duplo Amarelo</option></select></div>`;
     else if(t==='sub') meExtra.innerHTML=`<div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Sai</label><select id="me-p-out" ${sel}>${pOpt(subOut,'Jogador...')}</select></div><div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Entra</label><select id="me-p-in" ${sel}>${pOpt(subIn,'Jogador...')}</select></div>`;
     else if(t==='injury') meExtra.innerHTML=`<div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px">Jogador</label><select id="me-p1" ${sel}>${pOpt(convocados,'Jogador...')}</select></div>`;
@@ -15194,7 +15378,7 @@ function renderGamePos(ev,sqPlayers,conv,mr){
     } else if(t==='own_goal'){
       ne.type='goal'; ne.ownGoal=true;
       const oppName=document.getElementById('me-opp-name')?.value.trim(); if(oppName) ne.opponentName=oppName;
-    } else if(t==='yellow'){
+    } else if(t==='yellow'||t==='yellow2'){
       const p1=document.getElementById('me-p1')?.value; if(!p1){ toast('❌ Seleciona o jogador'); return; }
       ne.playerId=p1;
     } else if(t==='red'){
