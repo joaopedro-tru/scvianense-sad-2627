@@ -150,8 +150,8 @@ select.si{cursor:pointer}
 .cdn{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:3px}
 .cdn.tdn{background:var(--green);color:#fff;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px}
 .ce{font-size:11px;padding:3px 5px;border-radius:3px;margin-bottom:2px;overflow:hidden;line-height:1.3;min-width:0}
-.ce-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ce-meta{font-size:10px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ce-title{white-space:normal;overflow-wrap:anywhere}
+.ce-meta{font-size:10px;opacity:.75;white-space:normal;overflow-wrap:anywhere}
 .ce.tr{background:#d4edda;color:#155724}
 .ce.gym{background:#f3e8ff;color:#5b21b6}
 .ce.gm{background:#cce5ff;color:#004085}
@@ -9444,6 +9444,12 @@ function getGameOverlaps(events){
   return overlaps;
 }
 
+// Prefixo dos jogos no calendário: "U23 - J20 - " (escalão e jornada, quando existem)
+function gameCalPrefix(ev){
+  const sq={eqa:'A',sub23:'U23',sub19:'U19'}[ev.squad]||'';
+  return [sq,ev.jornada?`J${ev.jornada}`:''].filter(Boolean).map(x=>x+' - ').join('');
+}
+
 function renderCal(){
   document.getElementById('cal-label').textContent=`${MONTHS[calMonth]} ${calYear}`;
   // Update filter button active states
@@ -9483,7 +9489,7 @@ function renderCal(){
       if(ev.type==='game'){
         const icon=ev.homeAway==='away'?'✈️':'🏠';
         const compShort=abrevComp(ev.competition);
-        chipTitle=`${icon} ${ev.opponent||'Jogo'}`;
+        chipTitle=`${icon} ${gameCalPrefix(ev)}${ev.opponent||'Jogo'}`;
         meta=[ev.time, compShort||SQUADS[ev.squad], ev.location].filter(Boolean).join(' · ');
       } else if(ev.type==='gym'){
         chipTitle=`🏋️ ${SQUADS[ev.squad]||'Ginásio'}`;
@@ -9538,7 +9544,7 @@ function renderCal(){
         <div class="etd gm"></div>
         <div class="einfo" style="flex:1;min-width:0">
           <div class="etitle" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-            <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${ha} ${opponent}</span>
+            <span style="flex:1;min-width:0;white-space:nowrap;overflow-wrap:anywhere">${ha} ${gameCalPrefix(ev)}${opponent}</span>
             ${badge}
           </div>
           <div class="emeta">${fmtDate(ev.date)}${ev.time?' · '+ev.time:''}${ev.location?' · '+ev.location:''}${ev.competition?' · '+ev.competition:''}</div>
