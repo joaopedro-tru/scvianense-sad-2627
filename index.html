@@ -744,6 +744,7 @@ body.pm #v-pse-form,body.pm #v-wellness-form{padding:30px}
       <strong>⚠️ Firebase não configurado.</strong> Os ficheiros (foto, documentos) estão a ser guardados como base64 no browser. Para produção com Vercel, preenche <code>FB_CONFIG</code> no início do script com as tuas credenciais Firebase.
     </div>
     <div id="d-today-highlight"></div>
+    <div id="d-reminders"></div>
     <!-- ADMIN DASHBOARD -->
     <div id="d-admin-content">
       <div id="d-admin-cols"></div>
@@ -4817,8 +4818,101 @@ function buildSquadPerfHTML(squads, events, today){
   return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px">${cards.join('')}</div>`;
 }
 
+// ── LEMBRETES POR WHATSAPP (a app prepara a mensagem; tu escolhes o grupo/pessoa no WhatsApp) ──
+function waOpen(text){
+  const a=document.createElement('a');
+  a.href='https://wa.me/?text='+encodeURIComponent(text);
+  a.target='_blank'; a.rel='noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function _waDateLabel(dateStr){ return new Date(dateStr+'T12:00:00').toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'}); }
+// Limite para pedir bilhetes: 72h antes do jogo (sem hora definida, usa o dia)
+function _waDeadline(ev){
+  if(ev.time&&/^\d{1,2}:\d{2}/.test(ev.time)){
+    const dt=new Date(`${ev.date}T${ev.time.slice(0,5).padStart(5,'0')}:00`);
+    const dl=new Date(dt.getTime()-72*3600*1000);
+    return {date:dl,text:`${dl.toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'})}, às ${dl.toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})}`};
+  }
+  const dl=new Date(new Date(ev.date+'T23:59:00').getTime()-72*3600*1000);
+  return {date:dl,text:dl.toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'})};
+}
+function _waBilhetesLink(ev,team){
+  const baseUrl=window.location.origin+window.location.pathname;
+  const mode=team==='B'?'bilhetes-eqb':'bilhetes';
+  return `${baseUrl}?mode=${mode}&id=${ev.id}&d=${ev.date}&a=${encodeURIComponent(ev.opponent||'Adversário')}&h=${encodeURIComponent(ev.time||'')}`;
+}
+function waMsgBilhetes(ev,team){
+  const opp=ev.opponent||'Adversário';
+  return `🎟️ *Pedido de bilhetes — Equipa ${team}*\n\n⚽ SC Vianense SAD vs ${opp}\n📅 ${_waDateLabel(ev.date)}${ev.time?' · '+ev.time:''}${ev.location?'\n📍 '+ev.location:''}\n\n⏰ Podes fazer o pedido *até ${_waDeadline(ev).text}* (72h antes do jogo).\n\n👉 ${_waBilhetesLink(ev,team)}`;
+}
+function waMsgNextGame(ev){
+  const sq={sub23:'Sub-23',sub19:'Sub-19',eqa:'Equipa A'}[ev.squad]||'';
+  const opp=ev.opponent||'Adversário';
+  const home=ev.homeAway!=='away';
+  const us='SC Vianense SAD';
+  const dateFull=new Date(ev.date+'T12:00:00').toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  // Informação oficial do jogo para o marketing (sem dados internos, como concentração)
+  const lines=[
+    `*Próximo jogo — ${us} (${sq})*`,
+    ev.competition?`Competição: ${ev.competition}`:'',
+    ev.jornada?`Jornada: ${ev.jornada}`:'',
+    '',
+    `*${home?us:opp} vs ${home?opp:us}*`,
+    '',
+    `Data: ${dateFull}`,
+    ev.time?`Hora: ${ev.time}`:'',
+    ev.location?`Local: ${ev.location}`:''
+  ];
+  return lines.filter((l,i)=>l!==''||(i>0&&lines[i-1]!=='')).join('\n').trim();
+}
+function waSend(kind,evId,team){
+  const ev=DB.getEvent(evId); if(!ev) return;
+  let text;
+  if(kind==='bilhetes'){
+    if(new Date()>_waDeadline(ev).date&&!confirm('O prazo de 72h antes do jogo já passou. Enviar na mesma?')) return;
+    text=waMsgBilhetes(ev,team);
+  } else text=waMsgNextGame(ev);
+  waOpen(text);
+  const key=kind==='bilhetes'?'bilhetes'+team:'next';
+  DB.updateEvent(evId,{waSent:{...(ev.waSent||{}),[key]:new Date().toISOString()}});
+  if(document.getElementById('d-reminders')) _renderWaReminders();
+}
+// Lembretes devidos: bilhetes (a partir de segunda-feira da semana do jogo, até ao prazo) e próximo jogo (4 dias antes)
+function _waDueReminders(){
+  const todayStr=new Date().toISOString().split('T')[0];
+  const now=new Date();
+  const out=[];
+  const nextOf=(sq,homeOnly)=>DB.events(sq).filter(e=>e.squad===sq&&e.type==='game'&&e.date>=todayStr&&(!homeOnly||e.homeAway==='home')).sort((a,b)=>a.date.localeCompare(b.date)||(a.time||'').localeCompare(b.time||''))[0];
+  const mondayOf=ds=>{ const d=new Date(ds+'T12:00:00'); d.setDate(d.getDate()-((d.getDay()+6)%7)); return d.toISOString().split('T')[0]; };
+  [['A','eqa'],['B','sub23']].forEach(([team,sq])=>{
+    const g=nextOf(sq,true); if(!g) return;
+    if(todayStr>=mondayOf(g.date)&&now<_waDeadline(g).date)
+      out.push({kind:'bilhetes',team,ev:g,sent:g.waSent?.['bilhetes'+team],title:`🎟️ Pedido de bilhetes — Equipa ${team}`,sub:`vs ${g.opponent||'Adversário'} · ${_waDateLabel(g.date)}${g.time?' '+g.time:''} · prazo ${_waDeadline(g).text}`});
+  });
+  ['sub23','sub19'].forEach(sq=>{
+    const g=nextOf(sq,false); if(!g) return;
+    const days=Math.round((new Date(g.date+'T12:00:00')-new Date(todayStr+'T12:00:00'))/86400000);
+    if(days<=4) out.push({kind:'next',ev:g,sent:g.waSent?.next,title:`⚽ Próximo jogo — ${{sub23:'Sub-23',sub19:'Sub-19'}[sq]}`,sub:`${g.jornada?'J'+g.jornada+' - ':''}${g.opponent||'Adversário'} · ${_waDateLabel(g.date)}${g.time?' '+g.time:''} · ${days===0?'hoje':days===1?'amanhã':'em '+days+' dias'}`});
+  });
+  return out;
+}
+function _renderWaReminders(){
+  const el=document.getElementById('d-reminders'); if(!el) return;
+  if(!isAdmin()){ el.innerHTML=''; return; }
+  const items=_waDueReminders();
+  if(!items.length){ el.innerHTML=''; return; }
+  el.innerHTML=`<div class="card" style="border:2px solid #25D366;margin-bottom:14px">
+    <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#128c7e;margin-bottom:10px">📲 Lembretes para enviar por WhatsApp</div>
+    ${items.map(it=>`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border);flex-wrap:wrap">
+      <div style="flex:1;min-width:200px"><div style="font-size:13px;font-weight:700">${it.title}</div><div style="font-size:12px;color:var(--muted)">${it.sub}</div>${it.sent?`<div style="font-size:11px;color:#2e7d32;margin-top:2px">✅ Enviado em ${new Date(it.sent).toLocaleDateString('pt-PT')}</div>`:''}</div>
+      <button onclick="waSend('${it.kind}','${it.ev.id}'${it.team?`,'${it.team}'`:''})" style="padding:7px 13px;border-radius:8px;border:none;background:${it.sent?'var(--bg)':'#25D366'};color:${it.sent?'var(--text)':'#fff'};${it.sent?'border:1px solid var(--border);':''}font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap">${it.sent?'Reenviar':'Enviar por WhatsApp'}</button>
+    </div>`).join('')}
+  </div>`;
+}
+
 function renderDash(){
   const now=new Date();
+  _renderWaReminders();
   document.getElementById('d-date').textContent=`${now.getDate()} de ${MONTHS[now.getMonth()]} de ${now.getFullYear()}`;
   if(!FB_READY) document.getElementById('fb-banner').classList.add('show');
 
@@ -13337,6 +13431,7 @@ function renderGamePre(ev,sqPlayers,conv){
         <div style="display:flex;gap:8px;margin-top:4px">
           <button class="btn btn-p" id="btn-save-conv" style="flex:1">💾 Guardar</button>
           <button class="btn btn-o" id="btn-gen-pdf">📄 PDF</button>
+          ${(ev.squad==='sub23'||ev.squad==='sub19')&&isAdmin()?`<button class="btn btn-o" onclick="waSend('next','${ev.id}')" title="Abre o WhatsApp com a mensagem do próximo jogo">📲 WhatsApp</button>`:''}
         </div>
         ${tplConfigHtml}
       </div>
@@ -19899,6 +19994,7 @@ async function renderBilhetesAdmin(){
         <div style="display:flex;gap:8px;align-items:center">
           <input readonly value="${link}" style="flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font-size:11px;min-width:0">
           <button onclick="navigator.clipboard.writeText(document.querySelector('#v-bilhetes-content input[readonly]').value).then(()=>toast('✅ Link copiado!'))" style="padding:8px 14px;border-radius:8px;border:none;background:var(--accent);color:#fff;font-size:13px;cursor:pointer;white-space:nowrap">Copiar</button>
+          <button onclick="waSend('bilhetes','${nextGame.id}','A')" style="padding:8px 14px;border-radius:8px;border:none;background:#25D366;color:#fff;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap">📲 WhatsApp</button>
         </div>
       </div>
 
@@ -20065,6 +20161,7 @@ async function renderBilhetesEqbAdmin(){
         <div style="display:flex;gap:8px;align-items:center">
           <input readonly value="${link}" style="flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font-size:11px;min-width:0">
           <button onclick="navigator.clipboard.writeText(document.querySelector('#v-bilhetes-eqb-content input[readonly]').value).then(()=>toast('✅ Link copiado!'))" style="padding:8px 14px;border-radius:8px;border:none;background:var(--accent);color:#fff;font-size:13px;cursor:pointer;white-space:nowrap">Copiar</button>
+          <button onclick="waSend('bilhetes','${nextGame.id}','B')" style="padding:8px 14px;border-radius:8px;border:none;background:#25D366;color:#fff;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap">📲 WhatsApp</button>
         </div>
       </div>
 
