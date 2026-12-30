@@ -703,15 +703,18 @@ body.pm #v-pse-form,body.pm #v-wellness-form{padding:30px}
     <div class="nl" id="nl-weekly-plan" data-view="weekly-plan"><span class="ic">🗓️</span> Plano Semanal</div>
     <div class="nl" id="nl-periodization" style="display:none" data-view="periodization"><span class="ic">📊</span> Periodização</div>
     <hr class="nd">
-    <div class="nsl">Links</div>
-    <div class="nl" id="nl-publink"><span class="ic">🔗</span> Link do Formulário</div>
-    <div class="nl" id="nl-unavailabilities" data-view="unavailabilities"><span class="ic">📆</span> Indisponibilidades</div>
-    <div class="nl" id="nl-pse-link"><span class="ic">🔗</span> Link PSE</div>
-    <div class="nl" id="nl-wellness-link"><span class="ic">💤</span> Link Bem-Estar</div>
-    <div class="nl" id="nl-bilhetes" style="display:none"><span class="ic">🎟️</span> Bilhetes Equipa A</div>
-    <div class="nl" id="nl-bilhetes-eqb" style="display:none"><span class="ic">🎟️</span> Bilhetes Equipa B</div>
-    <div class="nl" id="nl-camisolas" style="display:none"><span class="ic">🎽</span> Encomendas Camisolas</div>
-    <div class="nl" id="nl-stafflink"><span class="ic">🔗</span> Link do Staff</div>
+    <div class="nl" data-view="links"><span class="ic">🔗</span> Links</div>
+    <!-- Atalhos originais: ficam escondidos (os botões da página "Links" acionam-nos) -->
+    <div id="nl-links-hidden" style="display:none">
+      <div class="nl" id="nl-publink"><span class="ic">🔗</span> Link do Formulário</div>
+      <div class="nl" id="nl-unavailabilities" data-view="unavailabilities"><span class="ic">📆</span> Indisponibilidades</div>
+      <div class="nl" id="nl-pse-link"><span class="ic">🔗</span> Link PSE</div>
+      <div class="nl" id="nl-wellness-link"><span class="ic">💤</span> Link Bem-Estar</div>
+      <div class="nl" id="nl-bilhetes" style="display:none"><span class="ic">🎟️</span> Bilhetes Equipa A</div>
+      <div class="nl" id="nl-bilhetes-eqb" style="display:none"><span class="ic">🎟️</span> Bilhetes Equipa B</div>
+      <div class="nl" id="nl-camisolas" style="display:none"><span class="ic">🎽</span> Encomendas Camisolas</div>
+      <div class="nl" id="nl-stafflink"><span class="ic">🔗</span> Link do Staff</div>
+    </div>
     <hr class="nd">
     <div class="nsl" id="nsl-staff">Equipa Técnica</div>
     <div class="nl" id="nl-staff" data-view="staff"><span class="ic">👥</span> Gestão de Staff</div>
@@ -1527,6 +1530,14 @@ body.pm #v-pse-form,body.pm #v-wellness-form{padding:30px}
       <div><h1>🎽 Encomendas de Camisolas</h1><div class="sub">Gestão de encomendas Lacatoni</div></div>
     </div>
     <div id="v-camisolas-content" style="padding-bottom:60px"></div>
+  </div>
+
+  <!-- LINKS VIEW (todos os atalhos, por ordem alfabética) -->
+  <div class="view" id="v-links">
+    <div class="tb">
+      <div><h1>🔗 Links</h1><div class="sub">Formulários, pedidos e páginas de partilha</div></div>
+    </div>
+    <div id="v-links-content" style="padding-bottom:60px"></div>
   </div>
 
   <!-- MONITORING VIEW (staff) -->
@@ -3626,6 +3637,7 @@ function nav(v,opts={}){
   else if(v==='bilhetes-eqb'){ show('v-bilhetes-eqb'); setActive('[data-view="bilhetes-eqb"]'); renderBilhetesEqbAdmin(); }
   else if(v==='bilhetes-eqb-form'){ show('v-bilhetes-eqb-form') }
   else if(v==='camisolas'){ show('v-camisolas'); setActive('[data-view="camisolas"]'); renderCamisolasAdmin(); }
+  else if(v==='links'){ show('v-links'); setActive('[data-view="links"]'); renderLinksPage(); }
   else if(v==='camisolas-form'){ show('v-camisolas-form') }
   else if(v==='monitoring'){
     show('v-monitoring'); setActive('[data-view="monitoring"]');
@@ -20224,6 +20236,37 @@ function printBilhetesEqb(){
   if(!tpl) return;
   const bilhEqbHtml=`<style>*{box-sizing:border-box;font-family:Arial,sans-serif}body{color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style><div style="padding:16px 14px">${tpl.innerHTML}</div>`;
   _pdfDownload(bilhEqbHtml, 'Convites_Sub23_SC_Vianense.pdf', 'portrait');
+}
+
+// ── PÁGINA DE LINKS ───────────────────────────────────────────────────────────
+// Cada item aciona o atalho original (escondido no menu), por isso as regras de
+// permissão por perfil continuam a ser as mesmas: só aparece o que o utilizador pode ver.
+const LINK_ITEMS=[
+  {id:'nl-bilhetes',icon:'🎟️',label:'Bilhetes Equipa A',desc:'Pedidos de bilhetes dos jogos em casa da Equipa A',action:'Abre a página'},
+  {id:'nl-bilhetes-eqb',icon:'🎟️',label:'Bilhetes Equipa B',desc:'Pedidos de convites dos jogos em casa da Equipa B',action:'Abre a página'},
+  {id:'nl-camisolas',icon:'🎽',label:'Encomendas Camisolas',desc:'Formulário e encomendas de camisolas (Lacatoni)',action:'Abre a página'},
+  {id:'nl-unavailabilities',icon:'📆',label:'Indisponibilidades',desc:'Registo de indisponibilidades dos atletas',action:'Abre a página'},
+  {id:'nl-wellness-link',icon:'💤',label:'Link Bem-Estar',desc:'Questionário de bem-estar dos atletas',action:'Copia o link'},
+  {id:'nl-publink',icon:'🔗',label:'Link do Formulário',desc:'Formulário público de dados do atleta',action:'Copia o link'},
+  {id:'nl-stafflink',icon:'🔗',label:'Link do Staff',desc:'Formulário público de dados do staff',action:'Copia o link'},
+  {id:'nl-pse-link',icon:'🔗',label:'Link PSE',desc:'Questionário PSE (perceção de esforço) dos atletas',action:'Copia o link'}
+];
+function renderLinksPage(){
+  const el=document.getElementById('v-links-content'); if(!el) return;
+  const items=LINK_ITEMS
+    .filter(it=>{ const n=document.getElementById(it.id); return n&&n.style.display!=='none'; })
+    .sort((a,b)=>a.label.localeCompare(b.label,'pt'));
+  el.innerHTML=items.length
+    ?`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">${items.map(it=>`
+      <div class="card" onclick="document.getElementById('${it.id}').click()" style="cursor:pointer;display:flex;gap:12px;align-items:center;margin:0">
+        <div style="font-size:26px;flex-shrink:0">${it.icon}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:700">${it.label}</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px">${it.desc}</div>
+          <div style="font-size:11px;color:var(--primary,#1a56db);font-weight:600;margin-top:4px">${it.action}</div>
+        </div>
+      </div>`).join('')}</div>`
+    :`<p style="color:var(--muted);font-size:13px">Não tens links disponíveis.</p>`;
 }
 
 // ── CAMISOLAS ─────────────────────────────────────────────────────────────────
